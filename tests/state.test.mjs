@@ -68,3 +68,29 @@ test("仍有作業的課程無法刪除，空課程可以刪除", () => {
   const emptyCourse = createCourse({ name: "測試空課程", teacher: "測試", color: "gray" });
   assert.equal(deleteCourse(emptyCourse).ok, true);
 });
+
+test("快速貼上建立後保留原文、Parser 版本、來源與下一步引用", () => {
+  const courseId = getState().courses[0].id;
+  const id = createAssignment({
+    title: "Parser 中繼資料測試",
+    courseId,
+    dueDate: "2030-01-02",
+    dueTime: "23:59",
+    subtasks: [
+      { id: "parsed-task-one", title: "完成模型" },
+      { id: "parsed-task-two", title: "拍攝作品" },
+    ],
+    nextTaskId: "parsed-task-two",
+    originalAnnouncement: "老師公告原文",
+    parserVersion: "1.3.0",
+    parsedAt: "2026-07-25T00:00:00.000Z",
+    sourceSegments: [{ sourceText: "老師公告原文" }],
+    parserWarnings: [{ code: "missing-course", message: "測試提醒" }],
+  });
+  const assignment = getAssignment(id);
+  assert.equal(assignment.nextStepId, "parsed-task-two");
+  assert.equal(assignment.originalAnnouncement, "老師公告原文");
+  assert.equal(assignment.parserVersion, "1.3.0");
+  assert.equal(assignment.sourceSegments.length, 1);
+  assert.equal(assignment.parserWarnings[0].code, "missing-course");
+});

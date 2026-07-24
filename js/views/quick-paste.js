@@ -1,10 +1,12 @@
 import { showToast } from "../components/feedback.js";
 import { courseStyle } from "../components/ui.js";
 import { openCoursePicker } from "../modals/course-picker.js";
-import { openConfirm } from "../modals/sheet.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
+import { confidenceLabel } from "../parser/confidence.js";
 import { parseAssignmentText } from "../parser/assignment-parser.js";
-import { back, navigate, setNavigationGuard } from "../router.js";
+import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
 import { createAssignment, getCourse, getState, updateUi } from "../state.js";
+import { formatLocalDate } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 import {
   QUICK_PASTE_DRAFT_STAGE,
@@ -44,44 +46,175 @@ function installLeaveGuard({ getStage, onDiscard }) {
   });
 }
 
+const REVIEW_CATEGORIES = {
+  tasks: { label: "製作步驟", singular: "製作步驟" },
+  deliverables: { label: "交付清單", singular: "交付項目" },
+  requirements: { label: "老師要求", singular: "老師要求" },
+  gradingCriteria: { label: "評分重點", singular: "評分重點" },
+  notes: { label: "備註", singular: "備註" },
+  reminders: { label: "提醒", singular: "提醒" },
+  unknown: { label: "未分類內容", singular: "未分類內容" },
+};
+
 function confidenceBadge(item) {
-  return item?.needsConfirmation
-    ? raw(html`<span class="confirm-badge">需要確認</span>`)
-    : "";
+  if (!item) return "";
+  const label = confidenceLabel(item.confidence);
+  const needsConfirmation = item.needsConfirmation || item.confidence !== "high";
+  return raw(html`
+    <span class="confirm-badge ${needsConfirmation ? "" : "is-recognized"}">
+      ${needsConfirmation ? label : "已辨識"}
+    </span>
+  `);
 }
 
-function editorRow(value, label) {
+function returnRoute(draft) {
+  const value = draft?.returnTo ?? previousRoute() ?? "#/assignments";
+  const route = String(value).replace(/^#/, "");
+  return route.startsWith("/") ? route : "/assignments";
+}
+
+function reviewItem(item, category) {
   return raw(html`
-    <div class="list-editor-row" data-confirm-row data-row-id="${uid("confirm")}">
-      <input type="text" value="${value}" maxlength="240" aria-label="${label}內容" />
-      <button class="list-delete-button" type="button" data-confirm-delete aria-label="刪除${label}">刪除</button>
+    <div
+      class="review-item"
+      data-review-row
+      data-entity-id="${item.id || uid(category)}"
+      data-category="${category}"
+      data-source="${item.sourceText ?? ""}"
+      data-confidence="${item.confidence ?? "low"}"
+      data-confirmed="${item.needsConfirmation ? "false" : "true"}"
+    >
+      <input
+        type="text"
+        value="${item.value ?? item.normalizedValue ?? ""}"
+        maxlength="240"
+        aria-label="${REVIEW_CATEGORIES[category].singular}內容"
+        data-review-value
+      />
+      ${confidenceBadge(item)}
+      <button
+        class="task-menu-toggle"
+        type="button"
+        data-review-actions
+        aria-label="編輯${REVIEW_CATEGORIES[category].singular}分類與來源"
+      >•••</button>
     </div>
   `);
 }
 
-function confirmList(name, label, values, item) {
+function reviewList(assignment, category) {
+  const config = REVIEW_CATEGORIES[category];
+  const items = assignment[category] ?? [];
   return raw(html`
-    <div class="field quick-confirm-list" data-confirm-list="${name}">
-      <div class="confirm-field-heading">
-        <span class="field-label">${label}</span>
-        ${confidenceBadge(item)}
+    <details class="editor-section review-section" data-review-list="${category}">
+      <summary>
+        <span>${config.label}</span>
+        <span class="editor-section-count" data-review-count>${items.length} 項</span>
+        <span class="editor-section-chevron" aria-hidden="true">›</span>
+      </summary>
+      <div class="editor-section-body">
+        <div class="review-items" data-review-items>
+          ${items.map((item) => reviewItem(item, category))}
+        </div>
+        <button class="button ghost list-add-button" type="button" data-review-add>
+          ＋ 新增${config.singular}
+        </button>
       </div>
-      <div class="list-editor-items" data-confirm-items>
-        ${values.map((value) => editorRow(value, label))}
+    </details>
+  `);
+}
+
+function updateReviewCount(list) {
+  const count = qsa("[data-review-row]", list).length;
+  qs("[data-review-count]", list).textContent = `${count} 項`;
+}
+
+function parsedSummary(parsed) {
+  const model = parsed.reviewModel;
+  return raw(html`
+    <div class="review-summary card">
+      <div class="review-summary-heading">
+        <div>
+          <span class="eyebrow">整理完成</span>
+          <h2>${model.multipleAssignments ? `看起來包含 ${model.assignmentCount} 份作業` : "找到 1 份作業"}</h2>
+        </div>
+        ${confidenceBadge({ confidence: parsed.globalConfidence, needsConfirmation: parsed.globalConfidence !== "high" })}
       </div>
-      <button class="button ghost list-add-button" type="button" data-confirm-add>＋ 新增${label}</button>
+      ${model.summary.map((summary, index) => raw(html`
+        <label class="review-summary-assignment">
+          ${model.multipleAssignments
+            ? raw(html`<input type="checkbox" value="${summary.id}" data-summary-select checked />`)
+            : ""}
+          <span>
+            <strong>${summary.title || `作業 ${index + 1}`}</strong>
+            <small>
+              ${summary.dueDate ? formatLocalDate(summary.dueDate) : "未找到截止日期"}
+              · ${summary.counts.tasks} 個步驟
+              · ${summary.counts.deliverables} 個交付項目
+            </small>
+          </span>
+          ${summary.needsConfirmationCount
+            ? raw(html`<span class="confirm-badge">${summary.needsConfirmationCount} 項需確認</span>`)
+            : raw(html`<span class="confirm-badge is-recognized">已辨識</span>`)}
+        </label>
+      `))}
+      <div class="review-summary-counts">
+        ${model.summary.map((summary) => raw(html`
+          <span>製作步驟 <strong>${summary.counts.tasks}</strong></span>
+          <span>交付項目 <strong>${summary.counts.deliverables}</strong></span>
+          <span>老師要求 <strong>${summary.counts.requirements}</strong></span>
+          <span>未分類 <strong>${summary.counts.unknown}</strong></span>
+        `))}
+      </div>
     </div>
   `);
 }
 
-function collectList(form, name) {
-  return qsa(`[data-confirm-list="${name}"] [data-confirm-row] input`, form)
-    .map((input) => input.value.trim())
-    .filter(Boolean);
+function mergeParsedAssignments(parsed, selectedIds) {
+  const selected = parsed.assignments.filter((assignment) => selectedIds.includes(assignment.id));
+  if (!selected.length) return parsed;
+  const merged = structuredClone(selected[0]);
+  for (const assignment of selected.slice(1)) {
+    for (const category of Object.keys(REVIEW_CATEGORIES)) {
+      merged[category] = [...(merged[category] ?? []), ...(assignment[category] ?? [])];
+    }
+    merged.sourceSegments.push(...assignment.sourceSegments);
+    merged.warnings.push(...assignment.warnings);
+  }
+  merged.id = "parsed-assignment-merged";
+  merged.title.needsConfirmation = true;
+  merged.title.confidence = "low";
+  merged.warnings.push({
+    code: "manually-merged",
+    message: "已合併多份候選作業，請逐項確認。",
+    severity: "warning",
+  });
+  return {
+    ...parsed,
+    assignments: [merged],
+    globalConfidence: "low",
+    reviewModel: {
+      ...parsed.reviewModel,
+      assignmentCount: 1,
+      multipleAssignments: false,
+      summary: [{
+        id: merged.id,
+        title: merged.title.value,
+        dueDate: merged.dueDate.value,
+        counts: Object.fromEntries(
+          Object.keys(REVIEW_CATEGORIES).map((category) => [category, merged[category]?.length ?? 0]),
+        ),
+        needsConfirmationCount: 1,
+        warnings: merged.warnings,
+        confidence: "low",
+      }],
+    },
+  };
 }
 
 export function renderQuickPaste(root) {
   const draft = getState().ui.quickPaste ?? { sourceText: "", parsed: null };
+  const fallback = returnRoute(draft);
   let stage = quickPasteDraftStage({ rawText: draft.sourceText });
 
   setHTML(root, html`
@@ -118,7 +251,7 @@ export function renderQuickPaste(root) {
           <button class="button ghost" type="button" data-paste-clear>清除</button>
         </div>
         <p class="field-error" data-paste-error></p>
-        <button class="button primary full" type="submit">整理內容</button>
+        <button class="button primary full" type="submit" data-paste-submit ${draft.sourceText.trim() ? "" : raw("disabled")}>整理內容</button>
       </form>
     </div>
   `);
@@ -127,12 +260,26 @@ export function renderQuickPaste(root) {
   const source = qs("[data-paste-source]", form);
   const count = qs("[data-paste-count]", form);
   const error = qs("[data-paste-error]", form);
+  const submit = qs("[data-paste-submit]", form);
+  const resizeTextarea = () => {
+    source.style.height = "auto";
+    source.style.height = `${Math.min(Math.max(source.scrollHeight, 260), 420)}px`;
+    source.style.overflowY = source.scrollHeight > 420 ? "auto" : "hidden";
+  };
   const syncDraft = () => {
     stage = quickPasteDraftStage({ rawText: source.value });
     setUnsaved(stage !== QUICK_PASTE_DRAFT_STAGE.BLANK);
     count.textContent = `${source.value.length} / 5000`;
-    updateUi("quickPaste", { sourceText: source.value, parsed: null });
+    submit.disabled = !source.value.trim();
+    resizeTextarea();
+    updateUi("quickPaste", {
+      sourceText: source.value,
+      parsed: null,
+      stage: "input",
+      returnTo: fallback,
+    });
   };
+  resizeTextarea();
   source.addEventListener("input", syncDraft);
   qs("[data-paste-clear]", form).addEventListener("click", () => {
     source.value = "";
@@ -151,10 +298,15 @@ export function renderQuickPaste(root) {
       source.focus();
     }
   });
-  qs("[data-paste-cancel]", root).addEventListener("click", () => back("/"));
+  qs("[data-paste-cancel]", root).addEventListener("click", () => back(fallback));
   installLeaveGuard({
     getStage: () => stage,
-    onDiscard: () => updateUi("quickPaste", { sourceText: "", parsed: null }),
+    onDiscard: () => updateUi("quickPaste", {
+      sourceText: "",
+      parsed: null,
+      stage: "input",
+      returnTo: fallback,
+    }),
   });
 
   form.addEventListener("submit", (event) => {
@@ -166,7 +318,13 @@ export function renderQuickPaste(root) {
       return;
     }
     const parsed = parseAssignmentText(value, { courses: getState().courses });
-    updateUi("quickPaste", { sourceText: value, parsed });
+    updateUi("quickPaste", {
+      sourceText: value,
+      parsed,
+      stage: "summary",
+      selectedAssignmentIds: parsed.assignments.map((assignment) => assignment.id),
+      returnTo: fallback,
+    });
     stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);
@@ -181,82 +339,34 @@ export function renderQuickPasteConfirm(root) {
     navigate("/quick-paste", { replace: true, bypassGuard: true });
     return;
   }
-  let selectedCourseId = parsed.courseId.value;
   let stage = quickPasteDraftStage({ rawText: draft.sourceText, parsed });
-  const course = getCourse(selectedCourseId);
+  const fallback = returnRoute(draft);
+
+  if (draft.stage === "complete" && draft.createdIds?.length) {
+    renderCreated(root, draft, fallback);
+    return;
+  }
+  if (draft.stage !== "review") {
+    renderSummary(root, draft, fallback);
+    return;
+  }
 
   setHTML(root, html`
     <div class="page editor-page quick-confirm-page">
       <header class="editor-header">
-        <button class="text-button" type="button" data-confirm-back>返回</button>
-        <h1>確認作業</h1>
+        <button class="text-button" type="button" data-confirm-cancel>取消</button>
+        <h1>確認與修正</h1>
         <span></span>
       </header>
 
       <div class="quick-paste-intro">
-        <span class="eyebrow">第二步</span>
-        <h2>確認整理結果</h2>
-        <p>標示「需要確認」的欄位沒有足夠資訊，請自行補充後再建立。</p>
+        <span class="eyebrow">第三步</span>
+        <h2>確認作業內容</h2>
+        <p>先看緊湊摘要，需要修改時再展開區塊；所有內容建立前都能調整。</p>
       </div>
 
       <form class="editor-form quick-confirm-form" data-confirm-form novalidate>
-        <section class="editor-section plain-section">
-          <div class="editor-section-body form-grid">
-            <div class="field">
-              <div class="confirm-field-heading">
-                <label for="confirm-title">作業名稱</label>
-                ${confidenceBadge(parsed.title)}
-              </div>
-              <input id="confirm-title" name="title" value="${parsed.title.value}" maxlength="80" required />
-              <span class="field-error" data-error="title"></span>
-            </div>
-
-            <div class="field">
-              <div class="confirm-field-heading">
-                <span class="field-label">課程</span>
-                ${confidenceBadge(parsed.courseId)}
-              </div>
-              <input type="hidden" name="courseId" value="${selectedCourseId}" />
-              <button class="picker-button" type="button" data-confirm-course style="${courseStyle(course)}">
-                <span class="course-dot" aria-hidden="true"></span>
-                <span data-confirm-course-label>${course?.name ?? "選擇課程"}</span>
-                <span aria-hidden="true">›</span>
-              </button>
-              <span class="field-error" data-error="courseId"></span>
-            </div>
-
-            <div class="due-fields">
-              <div class="field">
-                <div class="confirm-field-heading">
-                  <label for="confirm-date">截止日期</label>
-                  ${confidenceBadge(parsed.dueDate)}
-                </div>
-                <input id="confirm-date" type="date" name="dueDate" value="${parsed.dueDate.value}" required />
-                <span class="field-error" data-error="dueDate"></span>
-              </div>
-              <div class="field">
-                <div class="confirm-field-heading">
-                  <label for="confirm-time">截止時間</label>
-                  ${confidenceBadge(parsed.dueTime)}
-                </div>
-                <input id="confirm-time" type="time" name="dueTime" value="${parsed.dueTime.value || "23:59"}" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        ${confirmList("subtasks", "子任務", parsed.subtasks.value, parsed.subtasks)}
-        ${confirmList("deliverables", "交付項目", parsed.deliverables.value, parsed.deliverables)}
-        ${confirmList("requirements", "老師要求", parsed.teacherRequirements.value, parsed.teacherRequirements)}
-        ${confirmList("criteria", "評分重點", parsed.gradingCriteria.value, parsed.gradingCriteria)}
-
-        <div class="field">
-          <div class="confirm-field-heading">
-            <label for="confirm-notes">備註</label>
-            ${confidenceBadge(parsed.notes)}
-          </div>
-          <textarea id="confirm-notes" name="notes" class="textarea-large">${parsed.notes.value}</textarea>
-        </div>
+        ${parsed.assignments.map((assignment, index) => reviewAssignment(assignment, index))}
 
         <button class="button primary full confirm-create-button" type="submit">建立作業</button>
       </form>
@@ -267,84 +377,454 @@ export function renderQuickPasteConfirm(root) {
   setUnsaved(true);
   installLeaveGuard({
     getStage: () => stage,
-    onDiscard: () => updateUi("quickPaste", { sourceText: "", parsed: null }),
+    onDiscard: () => updateUi("quickPaste", {
+      sourceText: "",
+      parsed: null,
+      stage: "input",
+      returnTo: fallback,
+    }),
   });
-  qs("[data-confirm-back]", root).addEventListener("click", () => back("/quick-paste"));
-  qs("[data-confirm-course]", form).addEventListener("click", () => {
-    openCoursePicker({
-      selectedId: selectedCourseId,
-      onSelect: (selected) => {
-        if (!selected) return;
-        selectedCourseId = selected.id;
-        qs("[name='courseId']", form).value = selected.id;
-        qs("[data-confirm-course-label]", form).textContent = selected.name;
-        qs("[data-confirm-course]", form).style.setProperty(
-          "--course-color",
-          `var(--course-${selected.color})`,
-        );
-      },
-    });
-  });
-  qsa("[data-confirm-list]", form).forEach((list) => {
-    const labels = {
-      subtasks: "子任務",
-      deliverables: "交付項目",
-      requirements: "老師要求",
-      criteria: "評分重點",
-    };
-    list.addEventListener("click", (event) => {
-      const remove = event.target.closest("[data-confirm-delete]");
-      if (remove) {
-        remove.closest("[data-confirm-row]").remove();
-        return;
-      }
-      if (!event.target.closest("[data-confirm-add]")) return;
-      const holder = document.createElement("div");
-      setHTML(holder, html`${editorRow("", labels[list.dataset.confirmList])}`);
-      const row = holder.firstElementChild;
-      qs("[data-confirm-items]", list).append(row);
-      qs("input", row).focus();
-    });
-  });
+  qs("[data-confirm-cancel]", root).addEventListener("click", () => back(fallback));
+  bindReviewForm(form);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    qsa("[data-error]", form).forEach((element) => {
-      element.textContent = "";
-    });
-    const values = Object.fromEntries(new FormData(form).entries());
-    const errors = {};
-    if (!values.title.trim()) errors.title = "請輸入作業名稱";
-    if (!selectedCourseId) errors.courseId = "請選擇課程";
-    if (!values.dueDate) errors.dueDate = "請確認截止日期";
-    if (Object.keys(errors).length) {
-      Object.entries(errors).forEach(([name, message]) => {
-        qs(`[data-error="${name}"]`, form).textContent = message;
-      });
-      qs(`[name="${Object.keys(errors)[0]}"]`, form)?.focus();
-      return;
-    }
-
-    const id = createAssignment({
-      title: values.title.trim(),
-      courseId: selectedCourseId,
-      dueDate: values.dueDate,
-      dueTime: values.dueTime || "23:59",
-      subtasks: collectList(form, "subtasks"),
-      deliverables: collectList(form, "deliverables"),
-      teacherRequirements: collectList(form, "requirements"),
-      gradingCriteria: collectList(form, "criteria"),
-      notes: values.notes.trim(),
-    });
-    if (!id) {
-      showToast("建立失敗，請檢查必填欄位");
+    const values = collectReviewValues(form, parsed);
+    if (!values) return;
+    const ids = values.map((assignment) => createAssignment({
+      title: assignment.title,
+      courseId: assignment.courseId,
+      dueDate: assignment.dueDate,
+      dueTime: assignment.dueTime || "23:59",
+      subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
+      deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
+      teacherRequirements: assignment.requirements.map((item) => item.value),
+      gradingCriteria: assignment.gradingCriteria.map((item) => item.value),
+      notes: [...assignment.notes, ...assignment.reminders, ...assignment.unknown]
+        .map((item) => item.value)
+        .join("\n"),
+      nextTaskId: assignment.nextTaskId,
+      originalAnnouncement: parsed.rawText,
+      parserVersion: parsed.parserVersion,
+      parsedAt: parsed.createdAt,
+      sourceSegments: assignment.sourceSegments,
+      parserWarnings: [...parsed.warnings, ...assignment.warnings],
+    })).filter(Boolean);
+    if (ids.length !== values.length) {
+      showToast("有作業建立失敗，請檢查必填欄位");
       return;
     }
     stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);
-    updateUi("quickPaste", { sourceText: "", parsed: null });
-    navigate(`/assignments/${id}`, { replace: true, bypassGuard: true });
+    updateUi("quickPaste", {
+      ...draft,
+      stage: "complete",
+      createdIds: ids,
+      created: true,
+    });
+    renderQuickPasteConfirm(root);
+  });
+}
+
+function renderSummary(root, draft, fallback) {
+  const parsed = draft.parsed;
+  setHTML(root, html`
+    <div class="page editor-page quick-confirm-page">
+      <header class="editor-header">
+        <button class="text-button" type="button" data-summary-cancel>取消</button>
+        <h1>整理摘要</h1>
+        <span></span>
+      </header>
+      <div class="quick-paste-intro">
+        <span class="eyebrow">第二步</span>
+        <h2>整理完成</h2>
+        <p>Flowday 只整理可辨識內容；不確定的資訊會保留給你確認。</p>
+      </div>
+      ${parsedSummary(parsed)}
+      ${parsed.warnings.length
+        ? raw(html`<div class="parser-warning-list">${parsed.warnings.map((warning) => raw(html`<p>${warning.message}</p>`))}</div>`)
+        : ""}
+      <div class="stack review-summary-actions">
+        <button class="button primary full" type="button" data-summary-review>確認與修正</button>
+        ${parsed.assignments.length > 1
+          ? raw(html`<button class="button secondary full" type="button" data-summary-merge>合併成一份</button>`)
+          : ""}
+        <button class="button ghost full" type="button" data-summary-edit-source>返回修改原文</button>
+      </div>
+    </div>
+  `);
+  setUnsaved(true);
+  installLeaveGuard({
+    getStage: () => QUICK_PASTE_DRAFT_STAGE.REVIEW,
+    onDiscard: () => updateUi("quickPaste", {
+      sourceText: "",
+      parsed: null,
+      stage: "input",
+      returnTo: fallback,
+    }),
+  });
+  qs("[data-summary-cancel]", root).addEventListener("click", () => back(fallback));
+  const selectedIds = () => {
+    const checkboxes = qsa("[data-summary-select]", root);
+    return checkboxes.length
+      ? checkboxes.filter((input) => input.checked).map((input) => input.value)
+      : parsed.assignments.map((assignment) => assignment.id);
+  };
+  qs("[data-summary-review]", root).addEventListener("click", () => {
+    const selected = selectedIds();
+    if (!selected.length) {
+      showToast("請至少選擇一份作業");
+      return;
+    }
+    updateUi("quickPaste", {
+      ...draft,
+      stage: "review",
+      parsed: {
+        ...parsed,
+        assignments: parsed.assignments.filter((assignment) => selected.includes(assignment.id)),
+      },
+      selectedAssignmentIds: selected,
+    });
+    renderQuickPasteConfirm(root);
+  });
+  qs("[data-summary-merge]", root)?.addEventListener("click", () => {
+    const selected = selectedIds();
+    if (selected.length < 2) {
+      showToast("請至少選擇兩份作業再合併");
+      return;
+    }
+    updateUi("quickPaste", {
+      ...draft,
+      stage: "review",
+      parsed: mergeParsedAssignments(parsed, selected),
+      selectedAssignmentIds: selected,
+    });
+    renderQuickPasteConfirm(root);
+  });
+  qs("[data-summary-edit-source]", root).addEventListener("click", () => {
+    setUnsaved(false);
+    setNavigationGuard(null);
+    updateUi("quickPaste", { ...draft, parsed: null, stage: "input" });
+    navigate("/quick-paste", { replace: true, bypassGuard: true });
+  });
+}
+
+function reviewAssignment(assignment, index) {
+  const course = getCourse(assignment.courseCandidate.value);
+  return raw(html`
+    <section class="parsed-assignment-review" data-review-assignment="${assignment.id}">
+      ${index
+        ? raw(html`<div class="section-heading"><h2>作業 ${index + 1}</h2></div>`)
+        : ""}
+      <details class="editor-section" open>
+        <summary>
+          <span>基本資料</span>
+          <span class="editor-section-count">4 項</span>
+          <span class="editor-section-chevron" aria-hidden="true">›</span>
+        </summary>
+        <div class="editor-section-body form-grid">
+          <div class="field" data-review-field="title">
+            <div class="confirm-field-heading">
+              <label>作業名稱</label>
+              ${confidenceBadge(assignment.title)}
+            </div>
+            <input data-review-title value="${assignment.title.value}" maxlength="80" required />
+            <span class="field-error"></span>
+          </div>
+          <div class="field" data-review-field="courseId">
+            <div class="confirm-field-heading">
+              <span class="field-label">課程</span>
+              ${confidenceBadge(assignment.courseCandidate)}
+            </div>
+            <input type="hidden" data-review-course-id value="${assignment.courseCandidate.value}" />
+            <button class="picker-button" type="button" data-review-course style="${courseStyle(course)}">
+              <span class="course-dot" aria-hidden="true"></span>
+              <span data-review-course-label>${course?.name ?? "選擇課程"}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+            <span class="field-error"></span>
+          </div>
+          <div class="date-settings card">
+            <label class="date-setting-row field" data-review-field="dueDate">
+              <span>截止日期</span>
+              <input type="date" data-review-date value="${assignment.dueDate.value}" aria-label="截止日期" required />
+              <span class="field-error"></span>
+              <span class="date-setting-chevron" aria-hidden="true">›</span>
+            </label>
+            <label class="date-setting-row field">
+              <span>截止時間</span>
+              <input type="time" data-review-time value="${assignment.dueTime.value || "23:59"}" aria-label="截止時間" />
+              <span class="date-setting-chevron" aria-hidden="true">›</span>
+            </label>
+          </div>
+          <div class="field">
+            <span class="field-label">下一步</span>
+            <input type="hidden" data-review-next-task value="${assignment.nextTaskId ?? ""}" />
+            <button class="picker-button" type="button" data-pick-next-task>
+              <span data-next-task-label>
+                ${assignment.tasks.find((task) => task.id === assignment.nextTaskId)?.value ?? "稍後再選"}
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </div>
+        </div>
+      </details>
+      ${Object.keys(REVIEW_CATEGORIES).map((category) => reviewList(assignment, category))}
+      ${assignment.warnings.length
+        ? raw(html`
+            <details class="detail-disclosure parser-warning-disclosure">
+              <summary>解析提醒 <span>${assignment.warnings.length}</span></summary>
+              <div class="detail-disclosure-body parser-warning-list">
+                ${assignment.warnings.map((warning) => raw(html`<p>${warning.message}</p>`))}
+              </div>
+            </details>
+          `)
+        : ""}
+    </section>
+  `);
+}
+
+function bindReviewForm(form) {
+  qsa("[data-review-assignment]", form).forEach((section) => {
+    qs("[data-review-course]", section).addEventListener("click", () => {
+      const input = qs("[data-review-course-id]", section);
+      openCoursePicker({
+        selectedId: input.value,
+        onSelect: (selected) => {
+          if (!selected) return;
+          input.value = selected.id;
+          qs("[data-review-course-label]", section).textContent = selected.name;
+          qs("[data-review-course]", section).style.setProperty("--course-color", `var(--course-${selected.color})`);
+        },
+      });
+    });
+    qs("[data-pick-next-task]", section).addEventListener("click", () => openNextTaskPicker(section));
+    qsa("[data-review-list]", section).forEach((list) => {
+      qs("[data-review-add]", list).addEventListener("click", () => {
+        const category = list.dataset.reviewList;
+        const holder = document.createElement("div");
+        setHTML(holder, html`${reviewItem({
+          id: uid(category),
+          value: "",
+          sourceText: "使用者新增",
+          confidence: "high",
+          needsConfirmation: false,
+        }, category)}`);
+        const row = holder.firstElementChild;
+        qs("[data-review-items]", list).append(row);
+        updateReviewCount(list);
+        qs("[data-review-value]", row).focus();
+      });
+    });
+  });
+  form.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-review-actions]");
+    if (!button) return;
+    openReviewItemActions(button.closest("[data-review-row]"), form);
+  });
+}
+
+function openNextTaskPicker(section) {
+  const rows = qsa('[data-review-list="tasks"] [data-review-row]', section);
+  const sheet = openSheet({
+    title: "要先從哪一項開始？",
+    body: html`
+      <div class="option-list">
+        ${rows.map((row) => raw(html`
+          <button class="option-row" type="button" data-next-option="${row.dataset.entityId}">
+            ${qs("[data-review-value]", row).value || "未命名步驟"}
+          </button>
+        `))}
+        <button class="option-row" type="button" data-next-option="">稍後再選</button>
+      </div>
+    `,
+  });
+  qsa("[data-next-option]", sheet).forEach((button) => {
+    button.addEventListener("click", () => {
+      qs("[data-review-next-task]", section).value = button.dataset.nextOption;
+      qs("[data-next-task-label]", section).textContent = button.textContent.trim();
+      closeSheet();
+    });
+  });
+}
+
+function openReviewItemActions(row, form) {
+  const category = row.dataset.category;
+  const value = qs("[data-review-value]", row).value || REVIEW_CATEGORIES[category].singular;
+  const sheet = openSheet({
+    title: "整理項目",
+    body: html`
+      <div class="confirm-copy">
+        <h3>${value}</h3>
+        <p>${row.dataset.confirmed === "true" ? "這項內容已確認。" : "這項內容建議確認。"}</p>
+      </div>
+      <div class="option-list">
+        <button class="option-row" type="button" data-review-action="source">查看來源</button>
+        <button class="option-row" type="button" data-review-action="confirm">標示確認</button>
+        <button class="option-row" type="button" data-review-action="category">更改分類</button>
+        <button class="option-row danger-text" type="button" data-review-action="delete">刪除</button>
+      </div>
+    `,
+  });
+  qsa("[data-review-action]", sheet).forEach((button) => {
+    button.addEventListener("click", () => {
+      const action = button.dataset.reviewAction;
+      if (action === "source") {
+        const sourceText = row.dataset.source || "這項內容由使用者新增，沒有原文來源。";
+        closeSheet(() => {
+          const sourceSheet = openSheet({
+            title: "原文來源",
+            body: html`<blockquote class="source-quote">${sourceText}</blockquote>`,
+            footer: html`<button class="button primary full" type="button" data-source-close>完成</button>`,
+          });
+          qs("[data-source-close]", sourceSheet.parentElement).addEventListener("click", () => closeSheet());
+        });
+      } else if (action === "confirm") {
+        row.dataset.confirmed = "true";
+        qs(".confirm-badge", row)?.remove();
+        closeSheet();
+      } else if (action === "category") {
+        closeSheet(() => openCategoryPicker(row, form));
+      } else if (action === "delete") {
+        const list = row.closest("[data-review-list]");
+        row.remove();
+        updateReviewCount(list);
+        closeSheet();
+      }
+    });
+  });
+}
+
+function openCategoryPicker(row, form) {
+  const sheet = openSheet({
+    title: "更改分類",
+    body: html`
+      <div class="option-list">
+        ${Object.entries(REVIEW_CATEGORIES).map(([category, config]) => raw(html`
+          <button class="option-row" type="button" data-category-option="${category}">
+            <span>${config.label}</span>
+            <span class="option-check">${category === row.dataset.category ? "✓" : ""}</span>
+          </button>
+        `))}
+      </div>
+    `,
+  });
+  qsa("[data-category-option]", sheet).forEach((button) => {
+    button.addEventListener("click", () => {
+      const oldList = row.closest("[data-review-list]");
+      const assignment = row.closest("[data-review-assignment]");
+      const newList = qs(`[data-review-list="${button.dataset.categoryOption}"]`, assignment);
+      row.dataset.category = button.dataset.categoryOption;
+      qs("[data-review-items]", newList).append(row);
+      updateReviewCount(oldList);
+      updateReviewCount(newList);
+      closeSheet();
+    });
+  });
+}
+
+function collectReviewValues(form, parsed) {
+  let firstInvalid = null;
+  const values = qsa("[data-review-assignment]", form).map((section) => {
+    qsa(".field-error", section).forEach((error) => {
+      error.textContent = "";
+    });
+    const title = qs("[data-review-title]", section).value.trim();
+    const courseId = qs("[data-review-course-id]", section).value;
+    const dueDate = qs("[data-review-date]", section).value;
+    const invalid = [
+      [title, "title", "請輸入作業名稱"],
+      [courseId, "courseId", "請選擇課程"],
+      [dueDate, "dueDate", "請確認截止日期"],
+    ].find(([value]) => !value);
+    if (invalid) {
+      const field = qs(`[data-review-field="${invalid[1]}"]`, section);
+      qs(".field-error", field).textContent = invalid[2];
+      firstInvalid ??= field;
+    }
+    const original = parsed.assignments.find(
+      (assignment) => assignment.id === section.dataset.reviewAssignment,
+    );
+    const categories = Object.fromEntries(
+      Object.keys(REVIEW_CATEGORIES).map((category) => [
+        category,
+        qsa(`[data-review-row][data-category="${category}"]`, section)
+          .map((row) => ({
+            id: row.dataset.entityId,
+            value: qs("[data-review-value]", row).value.trim(),
+            sourceText: row.dataset.source,
+            confidence: row.dataset.confidence,
+            needsConfirmation: row.dataset.confirmed !== "true",
+            category,
+          }))
+          .filter((item) => item.value),
+      ]),
+    );
+    return {
+      title,
+      courseId,
+      dueDate,
+      dueTime: qs("[data-review-time]", section).value,
+      nextTaskId: qs("[data-review-next-task]", section).value || null,
+      sourceSegments: original.sourceSegments,
+      warnings: original.warnings,
+      ...categories,
+    };
+  });
+  if (firstInvalid) {
+    firstInvalid.closest("details")?.setAttribute("open", "");
+    firstInvalid.scrollIntoView({ block: "center", behavior: "smooth" });
+    firstInvalid.querySelector("input, button")?.focus();
+    return null;
+  }
+  return values;
+}
+
+function renderCreated(root, draft, fallback) {
+  const firstId = draft.createdIds[0];
+  setUnsaved(false);
+  setNavigationGuard(null);
+  setHTML(root, html`
+    <div class="page editor-page quick-created-page">
+      <header class="editor-header">
+        <span></span>
+        <h1>建立完成</h1>
+        <span></span>
+      </header>
+      <div class="quick-created-card card">
+        <span class="success-symbol">✓</span>
+        <h2>${draft.createdIds.length > 1 ? `${draft.createdIds.length} 份作業已建立` : "作業已建立"}</h2>
+        <p>原始公告、整理來源與需要確認的提醒已一併保留。</p>
+      </div>
+      <div class="stack">
+        <button class="button primary full" type="button" data-created-view>查看作業</button>
+        ${draft.createdIds.length === 1
+          ? raw(html`<button class="button secondary full" type="button" data-created-edit>立即完整編輯</button>`)
+          : ""}
+        <button class="button ghost full" type="button" data-created-done>完成並返回</button>
+      </div>
+    </div>
+  `);
+  const clearDraft = () => updateUi("quickPaste", {
+    sourceText: "",
+    parsed: null,
+    stage: "input",
+    createdIds: [],
+    created: false,
+    returnTo: fallback,
+  });
+  qs("[data-created-view]", root).addEventListener("click", () => {
+    clearDraft();
+    navigate(`/assignments/${firstId}`, { replace: true, bypassGuard: true });
+  });
+  qs("[data-created-edit]", root)?.addEventListener("click", () => {
+    clearDraft();
+    navigate(`/assignments/${firstId}/edit`, { replace: true, bypassGuard: true });
+  });
+  qs("[data-created-done]", root).addEventListener("click", () => {
+    clearDraft();
+    navigate(fallback, { replace: true, bypassGuard: true });
     showToast("作業已建立");
   });
 }

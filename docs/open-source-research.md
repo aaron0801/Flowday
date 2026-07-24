@@ -123,6 +123,16 @@
 
 選擇：只有 dirty 時掛載 `beforeunload`，內部 route 與畫面返回使用集中 guard；儲存或確認放棄後立即移除。
 
+## Phase 1.3 延伸研究結論
+
+Phase 1.3 沿用上述固定版本與 License 判斷，沒有直接加入第三方原始碼。針對結構化 Parser 另外比較：
+
+1. 直接擴充 Chrono：日期能力成熟，但無法涵蓋 Flowday 的作業名稱、交付物、老師要求與台灣課堂語境；維持拒絕引入。
+2. 自行建立單一大型正則：檔案較少，但來源位置、衝突、去重與 regression 難以獨立驗證；拒絕。
+3. 小型純函式 pipeline：每個階段只處理一種責任，所有輸出保留來源與信心；採用。
+
+本次仍只參考公開架構與官方 API 方法，未複製 Chrono、a11y-dialog、Navigo、Nanostores 或 Workbox 的原始碼。固定 commit、License 與 SPDX Identifier 沿用本文件前段紀錄。
+
 ## 實際納入範圍
 
 - 第三方原始碼：無。

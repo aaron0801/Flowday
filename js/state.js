@@ -189,6 +189,13 @@ function assignmentPayload(values, existing = {}) {
     description: String(values.description ?? existing.description ?? "").trim(),
     notes: String(values.notes ?? existing.notes ?? "").trim(),
     archived: values.archived ?? existing.archived ?? false,
+    originalAnnouncement: String(
+      values.originalAnnouncement ?? existing.originalAnnouncement ?? "",
+    ),
+    parserVersion: values.parserVersion ?? existing.parserVersion ?? "",
+    parsedAt: values.parsedAt ?? existing.parsedAt ?? "",
+    sourceSegments: clone(values.sourceSegments ?? existing.sourceSegments ?? []),
+    parserWarnings: clone(values.parserWarnings ?? existing.parserWarnings ?? []),
   };
 }
 
@@ -259,7 +266,11 @@ export function createAssignment(values) {
   replaceOwnedItems("requirements", id, values.teacherRequirements ?? [], "requirement");
   replaceOwnedItems("gradingCriteria", id, values.gradingCriteria ?? [], "criterion");
   replaceOwnedItems("resources", id, values.resources ?? [], "resource");
-  assignment.nextStepId = state.tasks.find((task) => task.assignmentId === id)?.id ?? "";
+  assignment.nextStepId = state.tasks.some(
+    (task) => task.assignmentId === id && task.id === values.nextTaskId,
+  )
+    ? values.nextTaskId
+    : "";
   lastCreate = { signature, at: now, id };
   emit("createAssignment");
   return id;
@@ -281,7 +292,7 @@ export function updateAssignment(assignmentId, values) {
   if (values.resources) replaceOwnedItems("resources", assignmentId, values.resources, "resource");
 
   const tasks = ordered(state.tasks, assignmentId);
-  if (!tasks.some((task) => task.id === assignment.nextStepId)) {
+  if (assignment.nextStepId && !tasks.some((task) => task.id === assignment.nextStepId)) {
     assignment.nextStepId = tasks.find((task) => !task.done)?.id ?? tasks[0]?.id ?? "";
   }
   if (!values.status) syncCompletionStatus(assignmentId);

@@ -195,6 +195,24 @@ export function renderAssignmentDetail(root, assignmentId) {
             <p>${assignment.notes || "尚未加入備註。"}</p>
           </div>
         </details>
+
+        ${assignment.originalAnnouncement
+          ? raw(html`
+              <details class="detail-disclosure original-announcement">
+                <summary>原始公告 <span>${assignment.parserVersion ? `Parser ${assignment.parserVersion}` : ""}</span></summary>
+                <div class="detail-disclosure-body stack">
+                  <blockquote class="source-quote">${assignment.originalAnnouncement}</blockquote>
+                  ${assignment.parserWarnings?.length
+                    ? raw(html`
+                        <div class="parser-warning-list">
+                          ${assignment.parserWarnings.map((warning) => raw(html`<p>${warning.message ?? warning}</p>`))}
+                        </div>
+                      `)
+                    : ""}
+                </div>
+              </details>
+            `)
+          : ""}
       </div>
     `,
   );

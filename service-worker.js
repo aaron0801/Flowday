@@ -1,4 +1,4 @@
-const CACHE_NAME = "flowday-shell-v8";
+const CACHE_NAME = "flowday-shell-v9";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -39,6 +39,20 @@ const APP_SHELL = [
   "./js/views/not-found.js",
   "./js/views/quick-paste.js",
   "./js/parser/assignment-parser.js",
+  "./js/parser/classifier.js",
+  "./js/parser/confidence.js",
+  "./js/parser/conflicts.js",
+  "./js/parser/date-parser.js",
+  "./js/parser/deduplicate.js",
+  "./js/parser/dictionaries.js",
+  "./js/parser/entity-normalizer.js",
+  "./js/parser/enumeration.js",
+  "./js/parser/extractor.js",
+  "./js/parser/normalize.js",
+  "./js/parser/parser-version.js",
+  "./js/parser/review-model.js",
+  "./js/parser/segmenter.js",
+  "./js/parser/title-parser.js",
   "./js/modals/add-menu.js",
   "./js/modals/sheet.js",
   "./js/modals/assignment-form.js",
