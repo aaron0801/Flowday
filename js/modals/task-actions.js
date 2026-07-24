@@ -1,6 +1,14 @@
 import { showToast } from "../components/feedback.js";
-import { getAssignment, addToToday, removeSubtask, setNextStep, updateSubtask } from "../state.js";
-import { html, qs } from "../utils/dom.js";
+import {
+  getAssignment,
+  removeSubtask,
+  scheduleTask,
+  setNextTask,
+  unscheduleTask,
+  updateSubtask,
+} from "../state.js";
+import { isToday, isTomorrow, todayKey, tomorrowKey } from "../utils/date.js";
+import { html, qs, raw } from "../utils/dom.js";
 import { closeSheet, openConfirm, openSheet } from "./sheet.js";
 
 export function openTaskActions(assignmentId, taskId, onChanged) {
@@ -18,7 +26,11 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
         </div>
         <button class="button secondary full" type="button" data-task-action="edit">編輯名稱</button>
         <button class="button secondary full" type="button" data-task-action="next">設為下一步</button>
-        <button class="button secondary full" type="button" data-task-action="today">加入今天</button>
+        <button class="button secondary full" type="button" data-task-action="today" ${isToday(task.scheduledDate) ? "disabled" : ""}>加入今天</button>
+        <button class="button secondary full" type="button" data-task-action="tomorrow" ${isTomorrow(task.scheduledDate) ? "disabled" : ""}>加入明天</button>
+        ${task.scheduledDate
+          ? raw(html`<button class="button secondary full" type="button" data-task-action="unschedule">移出目前安排</button>`)
+          : ""}
         <button class="button ghost danger-text full" type="button" data-task-action="delete">刪除子任務</button>
       </div>
     `,
@@ -28,28 +40,38 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
     button.addEventListener("click", () => {
       const action = button.dataset.taskAction;
       if (action === "edit") {
-        openTaskEdit(assignmentId, taskId, onChanged);
+        closeSheet(() => openTaskEdit(assignmentId, taskId, onChanged));
       } else if (action === "next") {
-        setNextStep(assignmentId, taskId);
-        closeSheet();
-        showToast("已更新下一步");
-        onChanged?.();
-      } else if (action === "today") {
-        addToToday(assignmentId, taskId);
-        closeSheet();
-        showToast("已加入今天");
-        onChanged?.();
+        setNextTask(assignmentId, taskId);
+        closeSheet(() => {
+          showToast("已更新下一步");
+          onChanged?.();
+        });
+      } else if (action === "today" || action === "tomorrow") {
+        scheduleTask(assignmentId, taskId, action === "today" ? todayKey() : tomorrowKey());
+        closeSheet(() => {
+          showToast(action === "today" ? "已加入今天" : "已加入明天");
+          onChanged?.();
+        });
+      } else if (action === "unschedule") {
+        unscheduleTask(assignmentId, taskId);
+        closeSheet(() => {
+          showToast("已移出目前安排");
+          onChanged?.();
+        });
       } else if (action === "delete") {
-        openConfirm({
-          title: "刪除這個子任務？",
-          message: "只會刪除這個製作步驟，不會刪除整份作業。",
-          confirmLabel: "刪除",
-          danger: true,
-          onConfirm: () => {
-            removeSubtask(assignmentId, taskId);
-            showToast("子任務已刪除");
-            onChanged?.();
-          },
+        closeSheet(() => {
+          openConfirm({
+            title: `刪除「${task.title}」？`,
+            message: "只會刪除這個製作步驟，不會刪除整份作業。",
+            confirmLabel: "刪除",
+            danger: true,
+            onConfirm: () => {
+              removeSubtask(assignmentId, taskId);
+              showToast("子任務已刪除");
+              onChanged?.();
+            },
+          });
         });
       }
     });
@@ -79,14 +101,15 @@ function openTaskEdit(assignmentId, taskId, onChanged) {
   qs("[data-task-edit-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const title = new FormData(form).get("title").trim();
+    const title = String(new FormData(form).get("title")).trim();
     if (!title) {
       qs("[data-task-edit-error]", form).textContent = "請輸入子任務名稱";
       return;
     }
     updateSubtask(assignmentId, taskId, { title });
-    closeSheet();
-    showToast("子任務已更新");
-    onChanged?.();
+    closeSheet(() => {
+      showToast("子任務已更新");
+      onChanged?.();
+    });
   });
 }

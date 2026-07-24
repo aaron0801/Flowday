@@ -27,11 +27,11 @@
   background: var(--color-focus-card);
   color: var(--color-focus-card-text);
   cursor: pointer;
-  transition: transform var(--duration-fast), opacity var(--duration-fast);
+  transition: background-color var(--duration-fast), opacity var(--duration-fast);
 }
 
 .focus-card:active {
-  transform: scale(0.99);
+  opacity: 0.86;
 }
 
 .focus-card .eyebrow {
@@ -106,7 +106,6 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1);
-  transition: opacity 280ms, transform 280ms;
 }
 
 .today-task + .today-task,
@@ -115,11 +114,6 @@
 .plain-list li + li,
 .resource-list a + a {
   border-top: 1px solid var(--color-divider);
-}
-
-.today-task.is-completing {
-  opacity: 0.42;
-  transform: translateX(0.4rem);
 }
 
 .today-task.is-done .task-copy strong,
@@ -183,12 +177,12 @@
   border-radius: var(--radius-card);
   background: var(--color-surface);
   cursor: pointer;
-  transition: transform var(--duration-fast), border-color var(--duration-fast);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), opacity var(--duration-fast);
 }
 
 .assignment-card:active,
 .course-card:active {
-  transform: scale(0.99);
+  background: var(--color-surface-secondary);
 }
 
 .assignment-card-head,
@@ -243,6 +237,22 @@
   flex: 1;
 }
 
+.toolbar-spacer {
+  flex: 1;
+}
+
+.sort-button {
+  display: inline-flex;
+  min-height: var(--touch-target);
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+
 .sort-select {
   min-height: var(--touch-target);
   max-width: 9.5rem;
@@ -259,6 +269,19 @@
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+}
+
+.detail-summary {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-1) var(--space-5);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.detail-summary .detail-meta {
+  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
 }
 
 .detail-hero h1 {
@@ -499,4 +522,105 @@
 .reschedule-actions {
   display: flex;
   gap: var(--space-2);
+}
+
+.section-empty {
+  padding: var(--space-3) 0;
+  color: var(--color-text-secondary);
+}
+
+.detail-disclosure,
+.editor-section {
+  border-top: 1px solid var(--color-divider);
+}
+
+.detail-disclosure summary,
+.editor-section summary {
+  display: flex;
+  min-height: 3.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+
+.detail-disclosure summary::-webkit-details-marker,
+.editor-section summary::-webkit-details-marker {
+  display: none;
+}
+
+.detail-disclosure summary::after,
+.editor-section summary::after {
+  color: var(--color-text-tertiary);
+  content: "＋";
+}
+
+.detail-disclosure[open] summary::after,
+.editor-section[open] summary::after {
+  content: "−";
+}
+
+.detail-disclosure-body,
+.editor-section-body {
+  padding: 0 0 var(--space-5);
+}
+
+.editor-page {
+  padding-bottom: max(var(--space-8), env(safe-area-inset-bottom));
+}
+
+.editor-header {
+  position: sticky;
+  z-index: 20;
+  top: calc(env(safe-area-inset-top) * -1);
+  display: grid;
+  min-height: calc(var(--touch-target) + env(safe-area-inset-top));
+  grid-template-columns: minmax(4rem, 1fr) auto minmax(4rem, 1fr);
+  align-items: end;
+  margin:
+    calc(max(var(--space-4), env(safe-area-inset-top)) * -1)
+    calc(max(var(--space-4), env(safe-area-inset-right)) * -1)
+    var(--space-4);
+  padding:
+    max(var(--space-3), env(safe-area-inset-top))
+    max(var(--space-2), env(safe-area-inset-right))
+    var(--space-2)
+    max(var(--space-2), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-app);
+}
+
+.editor-header h1 {
+  align-self: center;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.editor-header .text-button:last-child {
+  justify-self: end;
+}
+
+.editor-form {
+  display: grid;
+  gap: var(--space-2);
+  scroll-padding-block: 6rem 8rem;
+}
+
+.textarea-large {
+  min-height: 10rem !important;
+}
+
+.danger-zone {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--color-danger);
+}
+
+.danger-zone .button {
+  justify-self: start;
+  margin-top: var(--space-3);
 }

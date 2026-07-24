@@ -52,3 +52,12 @@ export function uid(prefix = "item") {
   const token = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return `${prefix}-${token}`;
 }
+
+export function safeExternalUrl(value) {
+  try {
+    const url = new URL(String(value), "https://flowday.local/");
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}

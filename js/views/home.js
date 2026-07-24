@@ -10,8 +10,15 @@ import {
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openRescheduleSheet } from "../modals/reschedule.js";
 import { navigate } from "../router.js";
-import { getCourse, getState, toggleSubtask } from "../state.js";
-import { dueLabel, getDayDistance, greeting, todayHeading } from "../utils/date.js";
+import { getCourse, getState, selectTasksForDate, toggleSubtask } from "../state.js";
+import {
+  dueLabel,
+  getDayDistance,
+  greeting,
+  todayHeading,
+  todayKey,
+  tomorrowKey,
+} from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 import { setAssignmentFilter } from "./assignments.js";
 
@@ -33,7 +40,7 @@ function focusSort(a, b) {
     rank(a, aDays) - rank(b, bDays) ||
     priorityRank(a.priority) - priorityRank(b.priority) ||
     a.progress - b.progress ||
-    new Date(a.dueAt) - new Date(b.dueAt)
+    a.dueAt.localeCompare(b.dueAt)
   );
 }
 
@@ -69,19 +76,14 @@ function renderFocusCard(assignment) {
   `);
 }
 
-function todayTasks(assignments) {
-  return assignments.flatMap((assignment) =>
-    assignment.subtasks
-      .filter((task) => task.today)
-      .map((task) => ({ ...task, assignmentId: assignment.id, assignmentTitle: assignment.title })),
-  );
+function todayTasks() {
+  return selectTasksForDate(todayKey());
 }
 
-function renderToday(assignments) {
-  const tasks = todayTasks(assignments);
+function renderScheduledTasks(tasks, emptyTitle = "今天沒有安排任務") {
   if (!tasks.length) {
     return emptyState({
-      title: "今天沒有安排任務",
+      title: emptyTitle,
       description: "可以休息，或從即將到期的作業中選一項開始。",
       actionLabel: "查看即將到期",
       action: "scroll-upcoming",
@@ -123,7 +125,7 @@ function renderUpcoming(assignments) {
           const distance = getDayDistance(assignment.dueAt);
           return assignment.status !== "已完成" && distance >= group.min && distance <= group.max;
         })
-        .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+        .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
       if (!items.length) return "";
       return raw(html`
         <div class="upcoming-group">
@@ -146,6 +148,8 @@ export function renderHome(root) {
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
   const focus = [...active].sort(focusSort)[0];
   const overdue = active.filter((assignment) => getDayDistance(assignment.dueAt) < 0);
+  const today = todayTasks();
+  const tomorrow = selectTasksForDate(tomorrowKey());
 
   setHTML(
     root,
@@ -173,10 +177,22 @@ export function renderHome(root) {
         <section class="page-section">
           <div class="section-heading">
             <h2>今天</h2>
-            <span class="section-count">${todayTasks(assignments).filter((task) => !task.done).length} 項待完成</span>
+            <span class="section-count">${today.filter((task) => !task.done).length} 項待完成</span>
           </div>
-          ${renderToday(assignments)}
+          ${renderScheduledTasks(today)}
         </section>
+
+        ${tomorrow.length
+          ? raw(html`
+              <section class="page-section">
+                <div class="section-heading">
+                  <h2>明天</h2>
+                  <span class="section-count">${tomorrow.filter((task) => !task.done).length} 項</span>
+                </div>
+                ${renderScheduledTasks(tomorrow, "明天沒有安排任務")}
+              </section>
+            `)
+          : ""}
 
         ${overdue.length
           ? raw(html`
@@ -207,7 +223,7 @@ export function renderHome(root) {
 
 function bindHome(root) {
   qs("[data-action='add-assignment']", root)?.addEventListener("click", () =>
-    openAssignmentForm({ onSaved: () => renderHome(root) }),
+    openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }),
   );
   qs("[data-action='view-overdue']", root)?.addEventListener("click", () => {
     setAssignmentFilter("已逾期");
@@ -233,20 +249,16 @@ function bindHome(root) {
 
   root.querySelectorAll("[data-check-type='today']").forEach((input) => {
     input.addEventListener("change", () => {
-      const row = input.closest(".today-task");
       const wasDone = !input.checked;
-      row.classList.add("is-completing");
-      window.setTimeout(() => {
-        toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
-        renderHome(root);
-        showToast(input.checked ? "已完成今日任務" : "已恢復今日任務", {
-          actionLabel: "復原",
-          onAction: () => {
-            toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
-            renderHome(root);
-          },
-        });
-      }, 360);
+      toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
+      renderHome(root);
+      showToast(input.checked ? "已完成今日任務" : "已恢復今日任務", {
+        actionLabel: "復原",
+        onAction: () => {
+          toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
+          renderHome(root);
+        },
+      });
     });
   });
 }

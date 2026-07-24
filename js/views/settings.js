@@ -10,10 +10,11 @@ import {
   updateSetting,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { localDateKey } from "../utils/date.js";
 import { applyTheme } from "../utils/theme.js";
 
 export function renderSettings(root) {
-  const { settings, courses, assignments } = getState();
+  const { preferences: settings, courses, assignments } = getState();
   setHTML(
     root,
     html`
@@ -145,7 +146,7 @@ function exportData() {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `flowday-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `flowday-backup-${localDateKey()}.json`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast("示範備份已匯出");
@@ -157,7 +158,7 @@ async function importData(input, root) {
   try {
     const snapshot = JSON.parse(await file.text());
     importSnapshot(snapshot);
-    applyTheme(getState().settings.theme);
+    applyTheme(getState().preferences.theme);
     renderSettings(root);
     showToast("示範備份已匯入");
   } catch {

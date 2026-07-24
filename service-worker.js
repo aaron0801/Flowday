@@ -1,4 +1,4 @@
-const CACHE_NAME = "flowday-shell-v5";
+const CACHE_NAME = "flowday-shell-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -20,12 +20,14 @@ const APP_SHELL = [
   "./js/utils/dom.js",
   "./js/utils/date.js",
   "./js/utils/theme.js",
+  "./js/utils/viewport.js",
   "./js/components/icons.js",
   "./js/components/ui.js",
   "./js/components/feedback.js",
   "./js/views/home.js",
   "./js/views/assignments.js",
   "./js/views/assignment-detail.js",
+  "./js/views/assignment-edit.js",
   "./js/views/courses.js",
   "./js/views/course-detail.js",
   "./js/views/settings.js",
@@ -33,6 +35,7 @@ const APP_SHELL = [
   "./js/modals/sheet.js",
   "./js/modals/assignment-form.js",
   "./js/modals/course-form.js",
+  "./js/modals/course-picker.js",
   "./js/modals/task-actions.js",
   "./js/modals/reschedule.js"
 ];
@@ -71,9 +74,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const network = fetch(request)
+  const isAppCode = ["script", "style", "manifest"].includes(request.destination);
+  if (isAppCode) {
+    event.respondWith(
+      fetch(request)
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
@@ -81,8 +85,12 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => cached);
-      return cached || network;
-    }),
+        .catch(() => caches.match(request)),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => cached || fetch(request)),
   );
 });

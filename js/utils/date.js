@@ -1,41 +1,83 @@
 const DAY_MS = 86_400_000;
 
-export function toLocalISO(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+function asDate(value) {
+  if (value instanceof Date) return new Date(value.getTime());
+  if (typeof value !== "string" || !value) return new Date();
+
+  const [datePart, timePart = "12:00"] = value.split("T");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const [hour = 12, minute = 0] = timePart.split(":").map(Number);
+  if (![year, month, day, hour, minute].every(Number.isFinite)) return new Date(Number.NaN);
+  return new Date(year, month - 1, day, hour, minute, 0, 0);
+}
+
+export function localDateKey(date = new Date()) {
+  const value = asDate(date);
+  if (Number.isNaN(value.getTime())) return "";
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
 
-export function dateFromOffset(offset, time = "23:59") {
-  const date = new Date();
+export function todayKey(reference = new Date()) {
+  return localDateKey(reference);
+}
+
+export function tomorrowKey(reference = new Date()) {
+  const date = asDate(reference);
   date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() + offset);
-  return `${toLocalISO(date)}T${time}`;
+  date.setDate(date.getDate() + 1);
+  return localDateKey(date);
 }
 
-export function parseLocalDate(dateTime) {
-  if (!dateTime) return new Date();
-  const [datePart, timePart = "23:59"] = dateTime.split("T");
-  const [year, month, day] = datePart.split("-").map(Number);
-  const [hour, minute] = timePart.split(":").map(Number);
-  return new Date(year, month - 1, day, hour, minute);
+export function parseLocalDate(value) {
+  return asDate(value);
 }
 
-export function formatDate(dateTime, options = {}) {
+export function formatLocalDate(value, options = {}) {
+  const date = asDate(value);
+  if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("zh-TW", {
     month: "numeric",
     day: "numeric",
     ...options,
-  }).format(parseLocalDate(dateTime));
+  }).format(date);
 }
 
-export function formatDateTime(dateTime) {
-  const date = parseLocalDate(dateTime);
-  const dateLabel = new Intl.DateTimeFormat("zh-TW", {
-    month: "numeric",
-    day: "numeric",
-  }).format(date);
+export function isToday(value, reference = new Date()) {
+  if (!value) return false;
+  return localDateKey(value) === todayKey(reference);
+}
+
+export function isTomorrow(value, reference = new Date()) {
+  if (!value) return false;
+  return localDateKey(value) === tomorrowKey(reference);
+}
+
+export function dateFromOffset(offset, time = "23:59", reference = new Date()) {
+  const date = asDate(reference);
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + Number(offset));
+  return `${localDateKey(date)}T${time}`;
+}
+
+export function getDayDistance(value, reference = new Date()) {
+  const target = asDate(value);
+  const current = asDate(reference);
+  target.setHours(12, 0, 0, 0);
+  current.setHours(12, 0, 0, 0);
+  return Math.round((target.getTime() - current.getTime()) / DAY_MS);
+}
+
+export function formatDate(value, options = {}) {
+  return formatLocalDate(value, options);
+}
+
+export function formatDateTime(value) {
+  const date = asDate(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const dateLabel = formatLocalDate(date);
   const timeLabel = new Intl.DateTimeFormat("zh-TW", {
     hour: "2-digit",
     minute: "2-digit",
@@ -44,41 +86,33 @@ export function formatDateTime(dateTime) {
   return `${dateLabel} ${timeLabel}`;
 }
 
-export function getDayDistance(dateTime) {
-  const target = parseLocalDate(dateTime);
-  const today = new Date();
-  target.setHours(12, 0, 0, 0);
-  today.setHours(12, 0, 0, 0);
-  return Math.round((target - today) / DAY_MS);
-}
-
-export function dueLabel(dateTime, status = "") {
-  if (status === "已完成") return `完成於 ${formatDate(dateTime)}`;
-  const distance = getDayDistance(dateTime);
+export function dueLabel(value, status = "") {
+  if (status === "已完成") return `完成於 ${formatLocalDate(value)}`;
+  const distance = getDayDistance(value);
   if (distance < 0) return `逾期 ${Math.abs(distance)} 天`;
-  if (distance === 0) return `今天 ${dateTime.split("T")[1] ?? "23:59"}`;
+  if (distance === 0) return `今天 ${String(value).split("T")[1] ?? "23:59"}`;
   if (distance === 1) return "明天到期";
   return `${distance} 天後到期`;
 }
 
-export function remainingLabel(dateTime, status = "") {
+export function remainingLabel(value, status = "") {
   if (status === "已完成") return "已完成";
-  const distance = getDayDistance(dateTime);
+  const distance = getDayDistance(value);
   if (distance < 0) return `已逾期 ${Math.abs(distance)} 天`;
   if (distance === 0) return "今天到期";
   return `剩餘 ${distance} 天`;
 }
 
-export function todayHeading() {
+export function todayHeading(reference = new Date()) {
   return new Intl.DateTimeFormat("zh-TW", {
     month: "long",
     day: "numeric",
     weekday: "long",
-  }).format(new Date());
+  }).format(reference);
 }
 
-export function greeting() {
-  const hour = new Date().getHours();
+export function greeting(reference = new Date()) {
+  const hour = reference.getHours();
   if (hour < 5) return "夜深了";
   if (hour < 11) return "早安";
   if (hour < 14) return "午安";
@@ -87,5 +121,8 @@ export function greeting() {
 }
 
 export function combineDateTime(date, time = "23:59") {
-  return `${date}T${time}`;
+  return `${date}T${time || "23:59"}`;
 }
+
+// 保留第一階段 API 名稱，避免既有模組在過渡期間各自重做日期轉換。
+export const toLocalISO = localDateKey;

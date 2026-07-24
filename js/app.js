@@ -1,10 +1,12 @@
 import { showToast } from "./components/feedback.js";
 import { hydrateIcons } from "./components/icons.js";
-import { currentRoute, navigateBack } from "./router.js";
+import { back, currentRoute, initRouter, navigate, setNavigationGuard } from "./router.js";
 import { getState } from "./state.js";
 import { qs } from "./utils/dom.js";
 import { applyTheme } from "./utils/theme.js";
+import { initViewportSupport } from "./utils/viewport.js";
 import { renderAssignmentDetail } from "./views/assignment-detail.js";
+import { renderAssignmentEdit } from "./views/assignment-edit.js";
 import { renderAssignments } from "./views/assignments.js";
 import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
@@ -14,12 +16,13 @@ import { renderSettings } from "./views/settings.js";
 
 const app = qs("#app");
 
-function renderRoute() {
-  const route = currentRoute();
+function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
+  setNavigationGuard(null);
   const renderers = {
     home: () => renderHome(app),
     assignments: () => renderAssignments(app),
     "assignment-detail": () => renderAssignmentDetail(app, route.id),
+    "assignment-edit": () => renderAssignmentEdit(app, route.id),
     courses: () => renderCourses(app),
     "course-detail": () => renderCourseDetail(app, route.id),
     settings: () => renderSettings(app),
@@ -27,17 +30,17 @@ function renderRoute() {
   };
 
   (renderers[route.name] ?? renderers["not-found"])();
+  document.body.classList.toggle("is-fullscreen-route", route.name === "assignment-edit");
   hydrateIcons(app);
   updateNavigation(route.name);
-  window.scrollTo({ top: 0, behavior: "auto" });
-  app.focus({ preventScroll: true });
+  requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "auto" }));
 }
 
 function updateNavigation(routeName) {
   document.querySelectorAll(".nav-item").forEach((item) => {
     const active =
       item.dataset.route === routeName ||
-      (item.dataset.route === "assignments" && routeName === "assignment-detail") ||
+      (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit"].includes(routeName)) ||
       (item.dataset.route === "courses" && routeName === "course-detail");
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
@@ -45,23 +48,36 @@ function updateNavigation(routeName) {
   });
 }
 
-app.addEventListener("click", (event) => {
-  const back = event.target.closest("[data-action='back']");
-  if (!back) return;
-  navigateBack(back.dataset.fallback || "/");
+document.addEventListener("click", (event) => {
+  const backButton = event.target.closest("[data-action='back']");
+  if (backButton) {
+    event.preventDefault();
+    back(backButton.dataset.fallback || "/");
+    return;
+  }
+
+  const internalLink = event.target.closest('a[href^="#/"]');
+  if (!internalLink || event.defaultPrevented) return;
+  event.preventDefault();
+  navigate(internalLink.getAttribute("href").slice(1));
 });
 
-window.addEventListener("hashchange", renderRoute);
-window.addEventListener("pageshow", () => applyTheme(getState().settings.theme));
+window.addEventListener("pageshow", () => applyTheme(getState().preferences.theme));
 
 hydrateIcons(document);
-applyTheme(getState().settings.theme);
-renderRoute();
+applyTheme(getState().preferences.theme);
+initViewportSupport();
+initRouter(renderRoute);
+renderRoute({ route: currentRoute(), scrollY: 0 });
 
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js").catch(() => {
+    navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).catch(() => {
       showToast("離線功能暫時無法啟用");
     });
+  });
+} else if (location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+  window.addEventListener("load", () => {
+    showToast("加入主畫面完整測試需要 HTTPS。");
   });
 }

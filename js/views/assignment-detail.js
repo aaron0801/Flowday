@@ -8,22 +8,26 @@ import {
   statusClass,
   statusLabel,
 } from "../components/ui.js";
-import { openAssignmentForm } from "../modals/assignment-form.js";
-import { closeSheet, openSheet } from "../modals/sheet.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { openTaskActions } from "../modals/task-actions.js";
+import { navigate } from "../router.js";
 import {
   addToToday,
+  archiveAssignment,
+  deleteAssignment,
   getAssignment,
   getCourse,
-  setNextStep,
+  removeDeliverable,
+  setNextTask,
   toggleDelivery,
   toggleSubtask,
+  updateAssignment,
 } from "../state.js";
-import { formatDateTime, remainingLabel } from "../utils/date.js";
-import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { formatDateTime, isToday, isTomorrow, remainingLabel } from "../utils/date.js";
+import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 
 function listMarkup(items, fallback) {
-  if (!items?.length) return raw(html`<div class="card note-card"><p>${fallback}</p></div>`);
+  if (!items?.length) return raw(html`<p class="section-empty">${fallback}</p>`);
   return raw(html`
     <ul class="plain-list">
       ${items.map((item) => raw(html`<li>${item}</li>`))}
@@ -31,30 +35,24 @@ function listMarkup(items, fallback) {
   `);
 }
 
+function scheduleLabel(task, assignment) {
+  if (task.id === assignment.nextStepId) return "目前下一步";
+  if (isToday(task.scheduledDate)) return "已安排在今天";
+  if (isTomorrow(task.scheduledDate)) return "已安排在明天";
+  return "製作步驟";
+}
+
 export function renderAssignmentDetail(root, assignmentId) {
   const assignment = getAssignment(assignmentId);
   if (!assignment) {
-    setHTML(
-      root,
-      html`
-        <div class="page">
-          ${backHeader("找不到作業", "/assignments")}
-          <div class="card empty-state">
-            <div class="empty-state-content">
-              <h2>這份作業不存在</h2>
-              <p>它可能已被清除，或網址已經失效。</p>
-              <a class="button primary" href="#/assignments">返回作業列表</a>
-            </div>
-          </div>
-        </div>
-      `,
-    );
+    navigate("/assignments", { replace: true, bypassGuard: true });
     return;
   }
 
   const course = getCourse(assignment.courseId);
-  const nextStep = assignment.subtasks.find((task) => task.id === assignment.nextStepId && !task.done)
-    ?? assignment.subtasks.find((task) => !task.done);
+  const nextStep =
+    assignment.subtasks.find((task) => task.id === assignment.nextStepId && !task.done) ??
+    assignment.subtasks.find((task) => !task.done);
   setHTML(
     root,
     html`
@@ -63,22 +61,22 @@ export function renderAssignmentDetail(root, assignmentId) {
           assignment.title,
           "/assignments",
           raw(html`
-            <button class="text-button" type="button" data-action="edit-assignment">編輯</button>
+            <button class="icon-button" type="button" data-action="assignment-menu" aria-label="作業操作">
+              ${raw(icon("more"))}
+            </button>
           `),
         )}
 
-        <section class="detail-hero card">
+        <section class="detail-summary">
           <div class="course-line" style="${courseStyle(course)}">
             <span class="course-dot"></span>
             <span>${course?.name ?? "未分類課程"}</span>
           </div>
-          <h1>${assignment.title}</h1>
           <div class="detail-meta">
             <span class="status-badge ${statusClass(assignment)}">${statusLabel(assignment)}</span>
-            <span class="priority-badge ${assignment.priority === "高" ? "is-high" : ""}">${assignment.priority}優先度</span>
-            <span class="tag">${remainingLabel(assignment.dueAt, assignment.status)}</span>
+            <span>${formatDateTime(assignment.dueAt)}</span>
+            <span>${remainingLabel(assignment.dueAt, assignment.status)}</span>
           </div>
-          <p class="tabular">截止 ${formatDateTime(assignment.dueAt)}</p>
           <div class="detail-progress">
             ${progressMarkup(assignment.progress)}
             <strong>${assignment.progress}%</strong>
@@ -96,18 +94,14 @@ export function renderAssignmentDetail(root, assignmentId) {
                   </div>
                   <div class="compact-actions">
                     <button class="button primary" type="button" data-action="complete-next">完成</button>
-                    <button class="button secondary" type="button" data-action="change-next">更換下一步</button>
-                    <button class="button ghost" type="button" data-action="add-next-today" ${nextStep.today ? raw("disabled") : ""}>
-                      ${nextStep.today ? "已加入今天" : "加入今天"}
+                    <button class="button secondary" type="button" data-action="change-next">更換</button>
+                    <button class="button ghost" type="button" data-action="add-next-today" ${isToday(nextStep.scheduledDate) ? raw("disabled") : ""}>
+                      ${isToday(nextStep.scheduledDate) ? "已加入今天" : "加入今天"}
                     </button>
                   </div>
                 </div>
               `)
-            : raw(html`
-                <div class="card note-card">
-                  <p>所有製作步驟都已完成。你可以檢查交付清單後準備繳交。</p>
-                </div>
-              `)}
+            : raw(html`<p class="section-empty">所有製作步驟都已完成，可以檢查交付清單。</p>`)}
         </section>
 
         <section class="page-section">
@@ -128,7 +122,7 @@ export function renderAssignmentDetail(root, assignmentId) {
                       })}
                       <div class="task-copy">
                         <strong>${task.title}</strong>
-                        <span>${task.id === assignment.nextStepId ? "目前下一步" : task.today ? "已安排在今天" : "製作步驟"}</span>
+                        <span>${scheduleLabel(task, assignment)}</span>
                       </div>
                       <button class="task-menu-toggle" type="button" data-task-menu="${task.id}" aria-label="開啟 ${task.title} 操作">
                         ${raw(icon("more"))}
@@ -137,7 +131,7 @@ export function renderAssignmentDetail(root, assignmentId) {
                   `))}
                 </div>
               `)
-            : raw(html`<div class="card note-card"><p>尚未建立製作步驟，可從編輯作業加入。</p></div>`)}
+            : raw(html`<p class="section-empty">尚未建立製作步驟，可從編輯作業加入。</p>`)}
         </section>
 
         <section class="page-section">
@@ -158,43 +152,49 @@ export function renderAssignmentDetail(root, assignmentId) {
                         type: "delivery",
                       })}
                       <div class="task-copy"><strong>${item.title}</strong></div>
+                      <button class="task-menu-toggle" type="button" data-delivery-menu="${item.id}" aria-label="開啟 ${item.title} 操作">
+                        ${raw(icon("more"))}
+                      </button>
                     </div>
                   `))}
                 </div>
               `)
-            : raw(html`<div class="card note-card"><p>尚未設定交付內容。</p></div>`)}
+            : raw(html`<p class="section-empty">尚未設定交付內容。</p>`)}
         </section>
 
-        <section class="page-section">
-          <div class="section-heading"><h2>老師要求</h2></div>
-          ${listMarkup(assignment.teacherRequirements, "尚未記錄老師要求。")}
-        </section>
+        <details class="detail-disclosure">
+          <summary>老師要求 <span>${assignment.teacherRequirements.length}</span></summary>
+          <div class="detail-disclosure-body">${listMarkup(assignment.teacherRequirements, "尚未記錄老師要求。")}</div>
+        </details>
 
-        <section class="page-section">
-          <div class="section-heading"><h2>評分重點</h2></div>
-          ${listMarkup(assignment.gradingCriteria, "尚未記錄評分重點。")}
-        </section>
+        <details class="detail-disclosure">
+          <summary>評分重點 <span>${assignment.gradingCriteria.length}</span></summary>
+          <div class="detail-disclosure-body">${listMarkup(assignment.gradingCriteria, "尚未記錄評分重點。")}</div>
+        </details>
 
-        <section class="page-section">
-          <div class="section-heading"><h2>資源</h2></div>
-          ${assignment.resources.length
-            ? raw(html`
-                <div class="resource-list">
-                  ${assignment.resources.map((resource) => raw(html`
-                    <a href="${resource.url}" target="_blank" rel="noopener noreferrer">
-                      <span>${resource.title}</span>
-                      ${raw(icon("external"))}
-                    </a>
-                  `))}
-                </div>
-              `)
-            : raw(html`<div class="card note-card"><p>尚未加入資源連結。</p></div>`)}
-        </section>
-
-        <section class="page-section">
-          <div class="section-heading"><h2>備註</h2></div>
-          <div class="note-card card"><p>${assignment.notes || "尚未加入備註。"}</p></div>
-        </section>
+        <details class="detail-disclosure">
+          <summary>資源與備註</summary>
+          <div class="detail-disclosure-body stack">
+            ${assignment.resources.length
+              ? raw(html`
+                  <div class="resource-list">
+                    ${assignment.resources.map((resource) => {
+                      const href = safeExternalUrl(resource.url);
+                      return href
+                        ? raw(html`
+                            <a href="${href}" target="_blank" rel="noopener noreferrer">
+                              <span>${resource.title}</span>
+                              ${raw(icon("external"))}
+                            </a>
+                          `)
+                        : "";
+                    })}
+                  </div>
+                `)
+              : raw(html`<p class="section-empty">尚未加入資源連結。</p>`)}
+            <p>${assignment.notes || "尚未加入備註。"}</p>
+          </div>
+        </details>
       </div>
     `,
   );
@@ -203,8 +203,8 @@ export function renderAssignmentDetail(root, assignmentId) {
 
 function bindDetail(root, assignment, nextStep) {
   const rerender = () => renderAssignmentDetail(root, assignment.id);
-  qs("[data-action='edit-assignment']", root)?.addEventListener("click", () =>
-    openAssignmentForm({ assignmentId: assignment.id, onSaved: rerender }),
+  qs("[data-action='assignment-menu']", root).addEventListener("click", () =>
+    openAssignmentMenu(assignment.id),
   );
   qs("[data-action='complete-next']", root)?.addEventListener("click", () => {
     if (!nextStep) return;
@@ -218,7 +218,9 @@ function bindDetail(root, assignment, nextStep) {
       },
     });
   });
-  qs("[data-action='change-next']", root)?.addEventListener("click", () => openNextStepSheet(assignment.id, rerender));
+  qs("[data-action='change-next']", root)?.addEventListener("click", () =>
+    openNextStepSheet(assignment.id, rerender),
+  );
   qs("[data-action='add-next-today']", root)?.addEventListener("click", () => {
     if (!nextStep) return;
     addToToday(assignment.id, nextStep.id);
@@ -234,13 +236,103 @@ function bindDetail(root, assignment, nextStep) {
   });
   root.querySelectorAll("[data-check-type='delivery']").forEach((input) => {
     input.addEventListener("change", () => {
-      toggleDelivery(assignment.id, input.dataset.itemId);
+      toggleDelivery(assignment.id, input.dataset.itemId, input.checked);
       rerender();
       showToast(input.checked ? "交付項目已備妥" : "交付項目已恢復");
     });
   });
   root.querySelectorAll("[data-task-menu]").forEach((button) => {
-    button.addEventListener("click", () => openTaskActions(assignment.id, button.dataset.taskMenu, rerender));
+    button.addEventListener("click", () =>
+      openTaskActions(assignment.id, button.dataset.taskMenu, rerender),
+    );
+  });
+  root.querySelectorAll("[data-delivery-menu]").forEach((button) => {
+    button.addEventListener("click", () =>
+      openDeliveryActions(assignment.id, button.dataset.deliveryMenu, rerender),
+    );
+  });
+}
+
+function openAssignmentMenu(assignmentId) {
+  const assignment = getAssignment(assignmentId);
+  if (!assignment) return;
+  const sheet = openSheet({
+    title: "作業操作",
+    body: html`
+      <div class="option-list">
+        <button class="option-row" type="button" data-assignment-action="edit">編輯作業</button>
+        <button class="option-row" type="button" data-assignment-action="complete">標示完成</button>
+        <button class="option-row" type="button" data-assignment-action="archive">封存</button>
+        <button class="option-row danger-text" type="button" data-assignment-action="delete">刪除作業</button>
+      </div>
+    `,
+  });
+  sheet.querySelectorAll("[data-assignment-action]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const action = button.dataset.assignmentAction;
+      if (action === "edit") {
+        closeSheet(() => navigate(`/assignments/${assignmentId}/edit`));
+      } else if (action === "complete") {
+        closeSheet(() => {
+          updateAssignment(assignmentId, { status: "已完成" });
+          renderAssignmentDetail(qs("#app"), assignmentId);
+          showToast("作業已標示完成");
+        });
+      } else if (action === "archive") {
+        closeSheet(() => {
+          archiveAssignment(assignmentId);
+          navigate("/assignments", { replace: true });
+          showToast("作業已封存");
+        });
+      } else if (action === "delete") {
+        closeSheet(() => confirmDeleteAssignment(assignment));
+      }
+    });
+  });
+}
+
+function confirmDeleteAssignment(assignment) {
+  openConfirm({
+    title: `刪除「${assignment.title}」？`,
+    message: "這份作業的子任務與交付項目也會一併刪除。",
+    confirmLabel: "刪除作業",
+    danger: true,
+    onConfirm: () => {
+      deleteAssignment(assignment.id);
+      navigate("/assignments", { replace: true });
+      showToast("作業已刪除");
+    },
+  });
+}
+
+function openDeliveryActions(assignmentId, deliveryId, onChanged) {
+  const assignment = getAssignment(assignmentId);
+  const delivery = assignment?.deliverables.find((item) => item.id === deliveryId);
+  if (!delivery) return;
+  const sheet = openSheet({
+    title: "交付項目操作",
+    body: html`
+      <div class="confirm-copy">
+        <h3>${delivery.title}</h3>
+        <p>刪除入口不依賴滑動手勢。</p>
+      </div>
+      <button class="button ghost danger-text full" type="button" data-delete-delivery>刪除交付項目</button>
+    `,
+  });
+  qs("[data-delete-delivery]", sheet).addEventListener("click", () => {
+    closeSheet(() => {
+      openConfirm({
+        title: `刪除「${delivery.title}」？`,
+        message: "只會刪除這個交付項目。",
+        confirmLabel: "刪除",
+        danger: true,
+        onConfirm: () => {
+          removeDeliverable(assignmentId, deliveryId);
+          onChanged();
+          showToast("交付項目已刪除");
+        },
+      });
+    });
   });
 }
 
@@ -251,9 +343,9 @@ function openNextStepSheet(assignmentId, onChanged) {
     title: "更換下一步",
     body: candidates.length
       ? html`
-          <div class="stack">
+          <div class="option-list">
             ${candidates.map((task) => raw(html`
-              <button class="button secondary full" type="button" data-next-step="${task.id}">${task.title}</button>
+              <button class="option-row" type="button" data-next-step="${task.id}">${task.title}</button>
             `))}
           </div>
         `
@@ -261,10 +353,11 @@ function openNextStepSheet(assignmentId, onChanged) {
   });
   sheet.querySelectorAll("[data-next-step]").forEach((button) => {
     button.addEventListener("click", () => {
-      setNextStep(assignmentId, button.dataset.nextStep);
-      closeSheet();
-      onChanged();
-      showToast("已更新下一步");
+      setNextTask(assignmentId, button.dataset.nextStep);
+      closeSheet(() => {
+        onChanged();
+        showToast("已更新下一步");
+      });
     });
   });
 }

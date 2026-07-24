@@ -1,167 +1,91 @@
 import { showToast } from "../components/feedback.js";
-import { getAssignment, getState, saveAssignment } from "../state.js";
-import { toLocalISO } from "../utils/date.js";
-import { html, qs, qsa, raw } from "../utils/dom.js";
+import { navigate } from "../router.js";
+import { createAssignment, getCourse, getState } from "../state.js";
+import { localDateKey } from "../utils/date.js";
+import { html, qs, qsa } from "../utils/dom.js";
+import { openCoursePicker } from "./course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "./sheet.js";
 
-function splitDateTime(dateTime, fallbackTime) {
-  if (!dateTime) return { date: toLocalISO(new Date()), time: fallbackTime };
-  const [date, time = fallbackTime] = dateTime.split("T");
-  return { date, time };
-}
-
-function lines(value) {
-  return value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-function draftFromForm(form) {
-  const data = new FormData(form);
-  return Object.fromEntries(data.entries());
-}
-
-function option(value, current) {
-  return raw(html`<option value="${value}" ${value === current ? raw("selected") : ""}>${value}</option>`);
+function valuesFromForm(form) {
+  return Object.fromEntries(new FormData(form).entries());
 }
 
 export function openAssignmentForm({
   assignmentId = null,
   preselectedCourseId = "",
   onSaved = null,
-  draft = null,
 } = {}) {
-  const { courses, settings } = getState();
-  const assignment = assignmentId ? getAssignment(assignmentId) : null;
-  const due = splitDateTime(assignment?.dueAt, settings.defaultDeadline);
-  const initial = {
-    title: draft?.title ?? assignment?.title ?? "",
-    courseId: draft?.courseId ?? assignment?.courseId ?? preselectedCourseId,
-    dueDate: draft?.dueDate ?? due.date,
-    dueTime: draft?.dueTime ?? due.time,
-    priority: draft?.priority ?? assignment?.priority ?? "中",
-    status: draft?.status ?? assignment?.status ?? "未開始",
-    description: draft?.description ?? assignment?.description ?? "",
-    subtasks: draft?.subtasks ?? assignment?.subtasks.map((task) => task.title).join("\n") ?? "",
-    deliverables: draft?.deliverables ?? assignment?.deliverables.map((item) => item.title).join("\n") ?? "",
-    teacherRequirements: draft?.teacherRequirements ?? assignment?.teacherRequirements.join("\n") ?? "",
-    gradingCriteria: draft?.gradingCriteria ?? assignment?.gradingCriteria.join("\n") ?? "",
-    resourceUrl: draft?.resourceUrl ?? assignment?.resources[0]?.url ?? "",
-    notes: draft?.notes ?? assignment?.notes ?? "",
-  };
+  if (assignmentId) {
+    navigate(`/assignments/${assignmentId}/edit`);
+    return;
+  }
 
-  let dirty = Boolean(draft);
+  const { courses, preferences } = getState();
+  let selectedCourseId = preselectedCourseId || courses[0]?.id || "";
+  let dirty = false;
+  let submitting = false;
+
   const body = html`
-    <form id="assignment-form" class="form-grid" novalidate>
+    <form id="assignment-form" class="form-grid quick-assignment-form" novalidate>
       <div class="field" data-field="title">
         <label for="assignment-title">作業名稱</label>
-        <input id="assignment-title" name="title" value="${initial.title}" autocomplete="off" autofocus required />
+        <input id="assignment-title" name="title" autocomplete="off" autofocus required />
         <span class="field-error" data-error="title"></span>
       </div>
 
       <div class="field" data-field="courseId">
-        <label for="assignment-course">所屬課程</label>
-        <select id="assignment-course" name="courseId" required>
-          <option value="">選擇課程</option>
-          ${courses.map((course) => raw(html`<option value="${course.id}" ${course.id === initial.courseId ? raw("selected") : ""}>${course.name}</option>`))}
-        </select>
+        <span class="field-label">課程</span>
+        <input type="hidden" name="courseId" value="${selectedCourseId}" />
+        <button class="picker-button" type="button" data-open-course-picker>
+          <span data-course-picker-label>${getCourse(selectedCourseId)?.name ?? "選擇課程"}</span>
+          <span aria-hidden="true">›</span>
+        </button>
         <span class="field-error" data-error="courseId"></span>
       </div>
 
-      <div class="field-row">
+      <div class="due-fields">
         <div class="field" data-field="dueDate">
           <label for="assignment-date">截止日期</label>
-          <input id="assignment-date" type="date" name="dueDate" value="${initial.dueDate}" required />
+          <input id="assignment-date" type="date" name="dueDate" value="${localDateKey()}" required />
           <span class="field-error" data-error="dueDate"></span>
         </div>
         <div class="field">
           <label for="assignment-time">截止時間</label>
-          <input id="assignment-time" type="time" name="dueTime" value="${initial.dueTime}" />
+          <input id="assignment-time" type="time" name="dueTime" value="${preferences.defaultDeadline}" />
           <span class="field-error"></span>
         </div>
       </div>
-
-      <details class="more-settings" ${draft ? raw("open") : ""}>
-        <summary>更多設定</summary>
-        <div class="more-fields">
-          <div class="field-row">
-            <div class="field">
-              <label for="assignment-priority">優先度</label>
-              <select id="assignment-priority" name="priority">
-                ${["低", "中", "高"].map((value) => option(value, initial.priority))}
-              </select>
-            </div>
-            <div class="field">
-              <label for="assignment-status">狀態</label>
-              <select id="assignment-status" name="status">
-                ${["未開始", "進行中", "已完成"].map((value) => option(value, initial.status))}
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label for="assignment-description">說明</label>
-            <textarea id="assignment-description" name="description" placeholder="這份作業要完成什麼？">${initial.description}</textarea>
-          </div>
-          <div class="field">
-            <label for="assignment-subtasks">子任務（每行一項）</label>
-            <textarea id="assignment-subtasks" name="subtasks" placeholder="蒐集資料&#10;完成草稿">${initial.subtasks}</textarea>
-          </div>
-          <div class="field">
-            <label for="assignment-deliverables">交付清單（每行一項）</label>
-            <textarea id="assignment-deliverables" name="deliverables" placeholder="PDF 檔案&#10;實體模型">${initial.deliverables}</textarea>
-          </div>
-          <div class="field">
-            <label for="assignment-requirements">老師要求（每行一項）</label>
-            <textarea id="assignment-requirements" name="teacherRequirements">${initial.teacherRequirements}</textarea>
-          </div>
-          <div class="field">
-            <label for="assignment-grading">評分重點（每行一項）</label>
-            <textarea id="assignment-grading" name="gradingCriteria">${initial.gradingCriteria}</textarea>
-          </div>
-          <div class="field">
-            <label for="assignment-resource">資源連結</label>
-            <input id="assignment-resource" type="url" name="resourceUrl" value="${initial.resourceUrl}" placeholder="https://" inputmode="url" />
-          </div>
-          <div class="field">
-            <label for="assignment-notes">備註</label>
-            <textarea id="assignment-notes" name="notes">${initial.notes}</textarea>
-          </div>
-        </div>
-      </details>
     </form>
   `;
 
   const footer = html`
     <button class="button secondary" type="button" data-form-cancel>取消</button>
-    <button class="button primary" type="submit" form="assignment-form">${assignment ? "儲存變更" : "新增作業"}</button>
+    <button class="button primary" type="submit" form="assignment-form" data-form-submit>新增作業</button>
   `;
 
-  let form;
   const requestClose = () => {
     if (!dirty) {
       closeSheet();
       return;
     }
-    const currentDraft = draftFromForm(form);
     openConfirm({
       title: "放棄尚未儲存的內容？",
-      message: "目前輸入的變更不會保留。",
+      message: "目前輸入的作業內容不會保留。",
       confirmLabel: "放棄變更",
       danger: true,
       cancelLabel: "繼續編輯",
       onConfirm: () => closeSheet(),
-      onCancel: () => openAssignmentForm({ assignmentId, preselectedCourseId, onSaved, draft: currentDraft }),
     });
   };
 
   const sheet = openSheet({
-    title: assignment ? "編輯作業" : "新增作業",
+    title: "快速新增作業",
     body,
     footer,
     onRequestClose: requestClose,
   });
-  form = qs("#assignment-form", sheet);
+  const form = qs("#assignment-form", sheet);
+  const submit = qs("[data-form-submit]", sheet.parentElement);
 
   form.addEventListener("input", (event) => {
     dirty = true;
@@ -170,16 +94,31 @@ export function openAssignmentForm({
     const error = field?.querySelector(".field-error");
     if (error) error.textContent = "";
   });
-
   qs("[data-form-cancel]", sheet.parentElement).addEventListener("click", requestClose);
+  qs("[data-open-course-picker]", form).addEventListener("click", () => {
+    openCoursePicker({
+      selectedId: selectedCourseId,
+      onSelect: (course) => {
+        if (!course) return;
+        selectedCourseId = course.id;
+        qs("[name='courseId']", form).value = course.id;
+        qs("[data-course-picker-label]", form).textContent = course.name;
+        qs("[data-field='courseId']", form).classList.remove("has-error");
+        qs("[data-error='courseId']", form).textContent = "";
+        dirty = true;
+      },
+    });
+  });
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (submitting) return;
     qsa(".field", form).forEach((field) => field.classList.remove("has-error"));
     qsa("[data-error]", form).forEach((error) => {
       error.textContent = "";
     });
 
-    const values = draftFromForm(form);
+    const values = valuesFromForm(form);
     const errors = {};
     if (!values.title.trim()) errors.title = "請輸入作業名稱";
     if (!values.courseId) errors.courseId = courses.length ? "請選擇課程" : "請先建立一門課程";
@@ -195,23 +134,35 @@ export function openAssignmentForm({
       return;
     }
 
-    const payload = {
-      ...values,
-      title: values.title.trim(),
-      dueTime: values.dueTime || settings.defaultDeadline,
-      description: values.description.trim(),
-      subtasks: lines(values.subtasks),
-      deliverables: lines(values.deliverables),
-      teacherRequirements: lines(values.teacherRequirements),
-      gradingCriteria: lines(values.gradingCriteria),
-      resourceUrl: values.resourceUrl.trim(),
-      notes: values.notes.trim(),
-    };
+    submitting = true;
+    submit.disabled = true;
+    const savedId = createAssignment({
+      title: values.title,
+      courseId: values.courseId,
+      dueDate: values.dueDate,
+      dueTime: values.dueTime || preferences.defaultDeadline,
+      priority: "中",
+      status: "未開始",
+      description: "",
+      subtasks: [],
+      deliverables: [],
+      teacherRequirements: [],
+      gradingCriteria: [],
+      resources: [],
+      notes: "",
+    });
 
-    const savedId = saveAssignment(payload, assignmentId);
+    if (!savedId) {
+      submitting = false;
+      submit.disabled = false;
+      showToast("目前無法新增作業，請檢查欄位");
+      return;
+    }
+
     dirty = false;
-    closeSheet();
-    showToast(assignment ? "作業已更新" : "作業已新增");
-    onSaved?.(savedId);
+    closeSheet(() => {
+      showToast("作業已新增");
+      onSaved?.(savedId);
+    });
   });
 }

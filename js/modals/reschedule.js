@@ -1,12 +1,12 @@
 import { showToast } from "../components/feedback.js";
 import { getState, rescheduleAssignment } from "../state.js";
-import { dateFromOffset, formatDate } from "../utils/date.js";
+import { dateFromOffset, formatDate, getDayDistance } from "../utils/date.js";
 import { html, qs, raw } from "../utils/dom.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
 export function openRescheduleSheet(onChanged) {
   const overdue = getState().assignments.filter(
-    (assignment) => new Date(assignment.dueAt) < new Date() && assignment.status !== "已完成",
+    (assignment) => getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成",
   );
   const body = overdue.length
     ? html`

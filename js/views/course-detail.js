@@ -1,8 +1,10 @@
 import { icon } from "../components/icons.js";
 import { assignmentCard, backHeader, courseStyle } from "../components/ui.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
+import { openCourseForm } from "../modals/course-form.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { getCourse, getState } from "../state.js";
+import { deleteCourse, getCourse, getState } from "../state.js";
 import { dueLabel } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -28,7 +30,9 @@ export function renderCourseDetail(root, courseId) {
   }
 
   const assignments = getState().assignments.filter((assignment) => assignment.courseId === course.id);
-  const active = assignments.filter((assignment) => assignment.status !== "已完成").sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+  const active = assignments
+    .filter((assignment) => assignment.status !== "已完成")
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const completed = assignments.filter((assignment) => assignment.status === "已完成");
   const nearest = active[0];
 
@@ -40,8 +44,8 @@ export function renderCourseDetail(root, courseId) {
           course.name,
           "/courses",
           raw(html`
-            <button class="icon-button primary" type="button" data-action="add-course-assignment" aria-label="新增作業">
-              ${raw(icon("plus"))}
+            <button class="icon-button" type="button" data-action="course-menu" aria-label="課程操作">
+              ${raw(icon("more"))}
             </button>
           `),
         )}
@@ -53,6 +57,7 @@ export function renderCourseDetail(root, courseId) {
           </div>
           <h1>${course.name}</h1>
           <p>${course.teacher}</p>
+          <button class="button primary" type="button" data-action="add-course-assignment">新增作業</button>
           <div class="detail-meta">
             <span class="tag">${active.length} 份未完成</span>
             <span class="tag">${completed.length} 份已完成</span>
@@ -86,6 +91,7 @@ function bindCourseDetail(root, course) {
       onSaved: (assignmentId) => navigate(`/assignments/${assignmentId}`),
     }),
   );
+  qs("[data-action='course-menu']", root)?.addEventListener("click", () => openCourseMenu(course.id, root));
   root.querySelectorAll("[data-assignment-id]").forEach((card) => {
     const open = () => navigate(`/assignments/${card.dataset.assignmentId}`);
     card.addEventListener("click", open);
@@ -94,6 +100,54 @@ function bindCourseDetail(root, course) {
         event.preventDefault();
         open();
       }
+    });
+  });
+}
+
+function openCourseMenu(courseId, root) {
+  const course = getCourse(courseId);
+  if (!course) return;
+  const sheet = openSheet({
+    title: "課程操作",
+    body: html`
+      <div class="option-list">
+        <button class="option-row" type="button" data-course-action="edit">編輯課程</button>
+        <button class="option-row danger-text" type="button" data-course-action="delete">刪除課程</button>
+      </div>
+    `,
+  });
+  qs("[data-course-action='edit']", sheet).addEventListener("click", () => {
+    closeSheet(() =>
+      openCourseForm({
+        courseId,
+        onSaved: () => renderCourseDetail(root, courseId),
+      }),
+    );
+  });
+  qs("[data-course-action='delete']", sheet).addEventListener("click", () => {
+    const assignmentCount = getState().assignments.filter((assignment) => assignment.courseId === courseId).length;
+    if (assignmentCount) {
+      closeSheet(() => {
+        const info = openSheet({
+          title: "無法刪除課程",
+          body: html`<p>這門課仍有 ${assignmentCount} 份作業，請先移動或刪除作業。</p>`,
+          footer: html`<button class="button primary full" type="button" data-course-info-close>知道了</button>`,
+        });
+        qs("[data-course-info-close]", info.parentElement).addEventListener("click", () => closeSheet());
+      });
+      return;
+    }
+    closeSheet(() => {
+      openConfirm({
+        title: `刪除「${course.name}」？`,
+        message: "這門課程目前沒有作業，可以安全刪除。",
+        confirmLabel: "刪除課程",
+        danger: true,
+        onConfirm: () => {
+          deleteCourse(courseId);
+          navigate("/courses", { replace: true });
+        },
+      });
     });
   });
 }

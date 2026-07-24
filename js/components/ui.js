@@ -1,6 +1,6 @@
 import { icon } from "./icons.js";
 import { html, raw } from "../utils/dom.js";
-import { dueLabel } from "../utils/date.js";
+import { dueLabel, getDayDistance } from "../utils/date.js";
 
 export const courseColors = {
   blue: "var(--course-blue)",
@@ -18,7 +18,7 @@ export function courseStyle(course) {
 }
 
 export function statusClass(assignment) {
-  const overdue = new Date(assignment.dueAt) < new Date() && assignment.status !== "已完成";
+  const overdue = getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成";
   if (overdue) return "is-overdue";
   if (assignment.status === "已完成") return "is-done";
   if (assignment.status === "進行中") return "is-progress";
@@ -26,7 +26,7 @@ export function statusClass(assignment) {
 }
 
 export function statusLabel(assignment) {
-  const overdue = new Date(assignment.dueAt) < new Date() && assignment.status !== "已完成";
+  const overdue = getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成";
   return overdue ? "已逾期" : assignment.status;
 }
 
@@ -53,7 +53,6 @@ export function assignmentCard(assignment, course) {
       </div>
       <div class="assignment-card-meta">
         <span class="${statusClass(assignment) === "is-overdue" ? "danger-text" : ""}">${dueLabel(assignment.dueAt, assignment.status)}</span>
-        <span>${assignment.priority}優先度</span>
       </div>
     </article>
   `);

@@ -18,7 +18,7 @@
   border-radius: 50%;
   background: var(--color-surface);
   color: var(--color-text);
-  transition: transform var(--duration-fast), background var(--duration-fast);
+  transition: background-color var(--duration-fast), opacity var(--duration-fast), transform var(--duration-fast);
 }
 
 .icon-button.primary {
@@ -39,7 +39,7 @@
   background: var(--color-surface-secondary);
   color: var(--color-text);
   font-weight: 650;
-  transition: transform var(--duration-fast), background var(--duration-fast), opacity var(--duration-fast);
+  transition: background-color var(--duration-fast), opacity var(--duration-fast), transform var(--duration-fast);
 }
 
 .button.primary {
@@ -73,7 +73,7 @@
   background: transparent;
   color: var(--color-primary);
   font-weight: 650;
-  transition: transform var(--duration-fast), opacity var(--duration-fast);
+  transition: opacity var(--duration-fast), transform var(--duration-fast);
 }
 
 .card {
@@ -217,8 +217,20 @@
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: var(--space-3);
+}
+
+.due-fields {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.due-fields > *,
+.field-row > * {
+  min-width: 0;
 }
 
 .field label,
@@ -231,7 +243,9 @@
 .field input,
 .field select,
 .field textarea,
-.search-field {
+.search-field,
+.picker-button,
+.list-editor-row input {
   width: 100%;
   min-height: var(--touch-target);
   border: 1px solid var(--color-divider);
@@ -243,7 +257,8 @@
 
 .field input,
 .field select,
-.search-field {
+.search-field,
+.list-editor-row input {
   padding: 0 var(--space-3);
 }
 
@@ -251,6 +266,23 @@
   min-height: 6rem;
   padding: var(--space-3);
   resize: vertical;
+}
+
+.picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  text-align: left;
+}
+
+.picker-button > span:nth-last-child(2) {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .field input:focus,
@@ -337,6 +369,23 @@
   color: var(--color-surface);
 }
 
+.chip-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.chip-grid .chip {
+  min-width: 0;
+  padding-inline: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.chip.has-active-filter {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
 .inline-notice {
   display: grid;
   gap: var(--space-3);
@@ -419,7 +468,7 @@
   position: relative;
   display: flex;
   width: min(100%, 42rem);
-  max-height: min(92dvh, 52rem);
+  max-height: min(calc(var(--visual-viewport-height, 100dvh) - 0.5rem), 52rem);
   flex-direction: column;
   justify-self: center;
   overflow: hidden;
@@ -463,8 +512,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
   border-top: 1px solid var(--color-divider);
-  background: rgb(255 255 255 / 90%);
-  backdrop-filter: blur(18px);
+  background: var(--color-surface);
 }
 
 .sheet-footer .button {
@@ -489,7 +537,7 @@
 
 @keyframes sheet-in {
   from {
-    transform: translateY(100%);
+    opacity: 0;
   }
 }
 
@@ -522,4 +570,122 @@
 .empty-symbol .icon {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+.option-list {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.option-row {
+  display: flex;
+  width: 100%;
+  min-height: var(--touch-target);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+}
+
+.option-row + .option-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.option-row:active {
+  background: var(--color-surface-secondary);
+}
+
+.option-check {
+  margin-left: auto;
+  color: var(--color-primary);
+  font-weight: 750;
+}
+
+.toggle-row {
+  display: flex;
+  min-height: var(--touch-target);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.toggle-row input {
+  width: 1.35rem;
+  height: 1.35rem;
+  accent-color: var(--color-primary);
+}
+
+.color-field {
+  min-width: 0;
+  border: 0;
+}
+
+.color-options {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.color-option {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: var(--touch-target);
+  place-items: center;
+}
+
+.color-option input {
+  position: absolute;
+  opacity: 0;
+}
+
+.color-option > span:first-of-type {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 3px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--course-color);
+  box-shadow: 0 0 0 1px var(--color-divider-strong);
+}
+
+.color-option input:checked + span {
+  box-shadow: 0 0 0 3px var(--color-primary);
+}
+
+.list-editor {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.list-editor-items {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.list-editor-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.list-delete-button {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-button);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+
+.list-add-button {
+  justify-self: start;
 }

@@ -41,10 +41,10 @@ button,
   touch-action: manipulation;
 }
 
-button:active,
 .button:active,
 .icon-button:active {
-  transform: scale(0.97);
+  opacity: 0.78;
+  transform: scale(0.98);
 }
 
 button:disabled,

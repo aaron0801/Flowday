@@ -27,7 +27,7 @@ export function renderCourses(root) {
                 ${courses.map((course) => {
                   const courseAssignments = assignments.filter((assignment) => assignment.courseId === course.id);
                   const active = courseAssignments.filter((assignment) => assignment.status !== "已完成");
-                  const nearest = [...active].sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt))[0];
+                  const nearest = [...active].sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
                   return raw(html`
                     <article
                       class="course-card"

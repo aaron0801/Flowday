@@ -1,65 +1,62 @@
 import { hydrateIcons, icon } from "../components/icons.js";
+import { closeOverlay, openOverlay, requestCloseOverlay } from "../router.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
-let activeSheet = null;
-let previousFocus = null;
+const layers = [];
+let lockedScrollY = 0;
 
-function focusFirst(sheet) {
-  const target = sheet.querySelector("[autofocus], input, select, textarea, button");
+function focusableElements(layer) {
+  return [...layer.querySelectorAll(
+    'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => !element.hidden && element.offsetParent !== null);
+}
+
+function focusFirst(layer) {
+  const target = layer.querySelector("[autofocus]") ?? focusableElements(layer)[0];
   target?.focus({ preventScroll: true });
 }
 
-export function openSheet({ title, body, footer = "", onRequestClose = null, className = "" }) {
-  closeSheet(true);
-  const root = qs("#sheet-root");
-  previousFocus = document.activeElement;
-  setHTML(
-    root,
-    html`
-      <div class="sheet-layer" role="presentation">
-        <button class="sheet-backdrop" type="button" data-sheet-close aria-label="關閉"></button>
-        <section class="sheet ${className}" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-          <div class="sheet-handle" aria-hidden="true"></div>
-          <header class="sheet-header">
-            <button class="icon-button" type="button" data-sheet-close aria-label="關閉">
-              ${raw(icon("close"))}
-            </button>
-            <h2 id="sheet-title">${title}</h2>
-            <span></span>
-          </header>
-          <div class="sheet-body">${raw(body)}</div>
-          ${footer ? raw(`<footer class="sheet-footer">${footer}</footer>`) : ""}
-        </section>
-      </div>
-    `,
-  );
-
+function lockBackground() {
+  if (layers.length !== 1) return;
+  lockedScrollY = window.scrollY;
+  document.body.style.position = "fixed";
+  document.body.style.inset = `${-lockedScrollY}px 0 0`;
+  document.body.style.width = "100%";
   document.body.classList.add("is-sheet-open");
-  activeSheet = { root, onRequestClose };
-  hydrateIcons(root);
-
-  root.querySelectorAll("[data-sheet-close]").forEach((button) => {
-    button.addEventListener("click", () => requestCloseSheet());
+  [qs("#app"), qs(".bottom-nav")].forEach((element) => {
+    if (!element) return;
+    element.inert = true;
+    element.setAttribute("aria-hidden", "true");
   });
+}
 
-  root.addEventListener("keydown", trapKeyboard);
-  requestAnimationFrame(() => focusFirst(qs(".sheet", root)));
-  return qs(".sheet", root);
+function unlockBackground() {
+  if (layers.length) return;
+  document.body.classList.remove("is-sheet-open");
+  document.body.style.position = "";
+  document.body.style.inset = "";
+  document.body.style.width = "";
+  [qs("#app"), qs(".bottom-nav")].forEach((element) => {
+    if (!element) return;
+    element.inert = false;
+    element.removeAttribute("aria-hidden");
+  });
+  window.scrollTo({ top: lockedScrollY, behavior: "auto" });
 }
 
 function trapKeyboard(event) {
+  const layer = event.currentTarget;
   if (event.key === "Escape") {
     event.preventDefault();
-    requestCloseSheet();
+    requestCloseOverlay();
     return;
   }
-
   if (event.key !== "Tab") return;
-  const focusable = [...activeSheet.root.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]')];
+
+  const focusable = focusableElements(layer);
   if (!focusable.length) return;
   const first = focusable[0];
   const last = focusable.at(-1);
-
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
@@ -69,22 +66,83 @@ function trapKeyboard(event) {
   }
 }
 
-export function requestCloseSheet() {
-  if (activeSheet?.onRequestClose) {
-    activeSheet.onRequestClose();
-    return;
-  }
-  closeSheet();
+export function openSheet({
+  title,
+  body,
+  footer = "",
+  onRequestClose = null,
+  className = "",
+  initialFocus = "first",
+}) {
+  const root = qs("#sheet-root");
+  const previousFocus = document.activeElement;
+  const layer = document.createElement("div");
+  setHTML(
+    layer,
+    html`
+      <div class="sheet-layer" role="presentation">
+        <button class="sheet-backdrop" type="button" data-sheet-close aria-label="關閉"></button>
+        <section class="sheet ${className}" role="dialog" aria-modal="true" aria-labelledby="sheet-title-${layers.length + 1}">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <header class="sheet-header">
+            <button class="icon-button" type="button" data-sheet-close aria-label="關閉">
+              ${raw(icon("close"))}
+            </button>
+            <h2 id="sheet-title-${layers.length + 1}" tabindex="-1">${title}</h2>
+            <span aria-hidden="true"></span>
+          </header>
+          <div class="sheet-body">${raw(body)}</div>
+          ${footer ? raw(`<footer class="sheet-footer">${footer}</footer>`) : ""}
+        </section>
+      </div>
+    `,
+  );
+
+  const renderedLayer = layer.firstElementChild;
+  root.append(renderedLayer);
+  hydrateIcons(renderedLayer);
+
+  const entry = {
+    layer: renderedLayer,
+    previousFocus,
+    id: "",
+    dismiss() {
+      const index = layers.indexOf(entry);
+      if (index >= 0) layers.splice(index, 1);
+      renderedLayer.remove();
+      unlockBackground();
+      const remaining = layers.at(-1);
+      if (remaining) focusFirst(remaining.layer);
+      else previousFocus?.focus?.({ preventScroll: true });
+    },
+  };
+  layers.push(entry);
+  lockBackground();
+
+  entry.id = openOverlay({
+    dismiss: entry.dismiss,
+    onRequestClose,
+  });
+  renderedLayer.dataset.overlayId = entry.id;
+  renderedLayer.addEventListener("keydown", trapKeyboard);
+  renderedLayer.querySelectorAll("[data-sheet-close]").forEach((button) => {
+    button.addEventListener("click", () => requestCloseSheet());
+  });
+
+  requestAnimationFrame(() => {
+    const sheet = qs(".sheet", renderedLayer);
+    if (initialFocus === "title") qs("[id^='sheet-title-']", sheet)?.focus({ preventScroll: true });
+    else focusFirst(sheet);
+  });
+  return qs(".sheet", renderedLayer);
 }
 
-export function closeSheet(silent = false) {
-  if (!activeSheet) return;
-  const { root } = activeSheet;
-  activeSheet = null;
-  root.replaceChildren();
-  document.body.classList.remove("is-sheet-open");
-  if (!silent) previousFocus?.focus?.({ preventScroll: true });
-  previousFocus = null;
+export function requestCloseSheet() {
+  return requestCloseOverlay();
+}
+
+export function closeSheet(afterClose = null) {
+  return closeOverlay(afterClose);
 }
 
 export function openConfirm({
@@ -105,17 +163,15 @@ export function openConfirm({
       </div>
     `,
     footer: html`
-      <button class="button secondary" type="button" data-confirm-cancel>${cancelLabel}</button>
+      <button class="button secondary" type="button" data-confirm-cancel autofocus>${cancelLabel}</button>
       <button class="button ${danger ? "danger" : "primary"}" type="button" data-confirm-ok>${confirmLabel}</button>
     `,
   });
 
   qs("[data-confirm-cancel]", sheet.parentElement).addEventListener("click", () => {
-    closeSheet();
-    onCancel?.();
+    closeSheet(() => onCancel?.());
   });
   qs("[data-confirm-ok]", sheet.parentElement).addEventListener("click", () => {
-    closeSheet();
-    onConfirm();
+    closeSheet(() => onConfirm?.());
   });
 }
