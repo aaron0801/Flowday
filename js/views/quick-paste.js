@@ -6,6 +6,11 @@ import { parseAssignmentText } from "../parser/assignment-parser.js";
 import { back, navigate, setNavigationGuard } from "../router.js";
 import { createAssignment, getCourse, getState, updateUi } from "../state.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
+import {
+  QUICK_PASTE_DRAFT_STAGE,
+  quickPasteDraftStage,
+  quickPasteLeaveCopy,
+} from "../utils/drafts.js";
 
 function beforeUnload(event) {
   event.preventDefault();
@@ -17,18 +22,17 @@ function setUnsaved(enabled) {
   else window.removeEventListener("beforeunload", beforeUnload);
 }
 
-function installLeaveGuard({ isDirty, title, onDiscard }) {
+function installLeaveGuard({ getStage, onDiscard }) {
   setNavigationGuard((proceed) => {
-    if (!isDirty()) {
+    const stage = getStage();
+    const copy = quickPasteLeaveCopy(stage);
+    if (!copy) {
       setUnsaved(false);
       proceed();
       return;
     }
     openConfirm({
-      title,
-      message: "尚未建立的內容不會加入 Flowday。",
-      confirmLabel: "放棄內容",
-      cancelLabel: "繼續編輯",
+      ...copy,
       danger: true,
       onConfirm: () => {
         setUnsaved(false);
@@ -78,7 +82,7 @@ function collectList(form, name) {
 
 export function renderQuickPaste(root) {
   const draft = getState().ui.quickPaste ?? { sourceText: "", parsed: null };
-  let dirty = Boolean(draft.sourceText);
+  let stage = quickPasteDraftStage({ rawText: draft.sourceText });
 
   setHTML(root, html`
     <div class="page editor-page quick-paste-page">
@@ -124,8 +128,8 @@ export function renderQuickPaste(root) {
   const count = qs("[data-paste-count]", form);
   const error = qs("[data-paste-error]", form);
   const syncDraft = () => {
-    dirty = Boolean(source.value.trim());
-    setUnsaved(dirty);
+    stage = quickPasteDraftStage({ rawText: source.value });
+    setUnsaved(stage !== QUICK_PASTE_DRAFT_STAGE.BLANK);
     count.textContent = `${source.value.length} / 5000`;
     updateUi("quickPaste", { sourceText: source.value, parsed: null });
   };
@@ -149,8 +153,7 @@ export function renderQuickPaste(root) {
   });
   qs("[data-paste-cancel]", root).addEventListener("click", () => back("/"));
   installLeaveGuard({
-    isDirty: () => dirty,
-    title: "放棄貼上的內容？",
+    getStage: () => stage,
     onDiscard: () => updateUi("quickPaste", { sourceText: "", parsed: null }),
   });
 
@@ -164,7 +167,7 @@ export function renderQuickPaste(root) {
     }
     const parsed = parseAssignmentText(value, { courses: getState().courses });
     updateUi("quickPaste", { sourceText: value, parsed });
-    dirty = false;
+    stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);
     navigate("/quick-paste/confirm", { bypassGuard: true });
@@ -179,7 +182,7 @@ export function renderQuickPasteConfirm(root) {
     return;
   }
   let selectedCourseId = parsed.courseId.value;
-  let dirty = true;
+  let stage = quickPasteDraftStage({ rawText: draft.sourceText, parsed });
   const course = getCourse(selectedCourseId);
 
   setHTML(root, html`
@@ -263,8 +266,8 @@ export function renderQuickPasteConfirm(root) {
   const form = qs("[data-confirm-form]", root);
   setUnsaved(true);
   installLeaveGuard({
-    isDirty: () => dirty,
-    title: "離開確認頁？",
+    getStage: () => stage,
+    onDiscard: () => updateUi("quickPaste", { sourceText: "", parsed: null }),
   });
   qs("[data-confirm-back]", root).addEventListener("click", () => back("/quick-paste"));
   qs("[data-confirm-course]", form).addEventListener("click", () => {
@@ -337,7 +340,7 @@ export function renderQuickPasteConfirm(root) {
       showToast("建立失敗，請檢查必填欄位");
       return;
     }
-    dirty = false;
+    stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);
     updateUi("quickPaste", { sourceText: "", parsed: null });

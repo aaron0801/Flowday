@@ -565,8 +565,7 @@
   border-top: 1px solid var(--color-divider);
 }
 
-.detail-disclosure summary,
-.editor-section summary {
+.detail-disclosure summary {
   display: flex;
   min-height: 3.5rem;
   align-items: center;
@@ -582,15 +581,45 @@
   display: none;
 }
 
-.detail-disclosure summary::after,
-.editor-section summary::after {
+.detail-disclosure summary::after {
   color: var(--color-text-tertiary);
   content: "＋";
 }
 
-.detail-disclosure[open] summary::after,
-.editor-section[open] summary::after {
+.detail-disclosure[open] summary::after {
   content: "−";
+}
+
+.editor-section summary {
+  display: grid;
+  min-height: 3.5rem;
+  grid-template-columns: minmax(0, 1fr) auto var(--touch-target);
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+
+.editor-section-count {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-small);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.editor-section-chevron {
+  display: grid;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  place-items: center;
+  color: var(--color-text-tertiary);
+  font-size: 1.25rem;
+  transition: transform var(--duration-fast);
+}
+
+.editor-section[open] .editor-section-chevron {
+  transform: rotate(90deg);
 }
 
 .detail-disclosure-body,

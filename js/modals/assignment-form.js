@@ -43,17 +43,18 @@ export function openAssignmentForm({
         <span class="field-error" data-error="courseId"></span>
       </div>
 
-      <div class="due-fields">
-        <div class="field" data-field="dueDate">
-          <label for="assignment-date">截止日期</label>
-          <input id="assignment-date" type="date" name="dueDate" value="${localDateKey()}" required />
+      <div class="date-settings card">
+        <label class="date-setting-row field" data-field="dueDate" for="assignment-date">
+          <span>截止日期</span>
+          <input id="assignment-date" type="date" name="dueDate" value="${localDateKey()}" aria-label="截止日期" required />
           <span class="field-error" data-error="dueDate"></span>
-        </div>
-        <div class="field">
-          <label for="assignment-time">截止時間</label>
-          <input id="assignment-time" type="time" name="dueTime" value="${preferences.defaultDeadline}" />
-          <span class="field-error"></span>
-        </div>
+          <span class="date-setting-chevron" aria-hidden="true">›</span>
+        </label>
+        <label class="date-setting-row field" for="assignment-time">
+          <span>截止時間</span>
+          <input id="assignment-time" type="time" name="dueTime" value="${preferences.defaultDeadline}" aria-label="截止時間" />
+          <span class="date-setting-chevron" aria-hidden="true">›</span>
+        </label>
       </div>
     </form>
   `;

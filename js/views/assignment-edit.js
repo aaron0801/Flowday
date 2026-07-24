@@ -127,17 +127,18 @@ export function renderAssignmentEdit(root, assignmentId) {
                 </button>
                 <span class="field-error" data-error="courseId"></span>
               </div>
-              <div class="due-fields">
-                <div class="field" data-field="dueDate">
-                  <label for="edit-assignment-date">截止日期</label>
-                  <input id="edit-assignment-date" type="date" name="dueDate" value="${due.date}" required />
+              <div class="date-settings card">
+                <label class="date-setting-row field" data-field="dueDate" for="edit-assignment-date">
+                  <span>截止日期</span>
+                  <input id="edit-assignment-date" type="date" name="dueDate" value="${due.date}" aria-label="截止日期" required />
                   <span class="field-error" data-error="dueDate"></span>
-                </div>
-                <div class="field">
-                  <label for="edit-assignment-time">截止時間</label>
-                  <input id="edit-assignment-time" type="time" name="dueTime" value="${due.time}" />
-                  <span class="field-error"></span>
-                </div>
+                  <span class="date-setting-chevron" aria-hidden="true">›</span>
+                </label>
+                <label class="date-setting-row field" for="edit-assignment-time">
+                  <span>截止時間</span>
+                  <input id="edit-assignment-time" type="time" name="dueTime" value="${due.time}" aria-label="截止時間" />
+                  <span class="date-setting-chevron" aria-hidden="true">›</span>
+                </label>
               </div>
               <div class="field">
                 <span class="field-label">狀態</span>
@@ -155,7 +156,11 @@ export function renderAssignmentEdit(root, assignmentId) {
           </details>
 
           <details class="editor-section">
-            <summary>子任務 <span>${assignment.subtasks.length}</span></summary>
+            <summary>
+              <span>子任務</span>
+              <span class="editor-section-count">${assignment.subtasks.length} 項</span>
+              <span class="editor-section-chevron" aria-hidden="true">›</span>
+            </summary>
             <div class="editor-section-body">
               ${listEditor({
                 name: "subtasks",
@@ -167,7 +172,11 @@ export function renderAssignmentEdit(root, assignmentId) {
           </details>
 
           <details class="editor-section">
-            <summary>交付清單 <span>${assignment.deliverables.length}</span></summary>
+            <summary>
+              <span>交付清單</span>
+              <span class="editor-section-count">${assignment.deliverables.length} 項</span>
+              <span class="editor-section-chevron" aria-hidden="true">›</span>
+            </summary>
             <div class="editor-section-body">
               ${listEditor({
                 name: "deliverables",
@@ -179,7 +188,11 @@ export function renderAssignmentEdit(root, assignmentId) {
           </details>
 
           <details class="editor-section">
-            <summary>老師要求 <span>${assignment.teacherRequirements.length}</span></summary>
+            <summary>
+              <span>老師要求</span>
+              <span class="editor-section-count">${assignment.teacherRequirements.length} 項</span>
+              <span class="editor-section-chevron" aria-hidden="true">›</span>
+            </summary>
             <div class="editor-section-body">
               ${listEditor({
                 name: "requirements",
@@ -191,7 +204,11 @@ export function renderAssignmentEdit(root, assignmentId) {
           </details>
 
           <details class="editor-section">
-            <summary>評分重點 <span>${assignment.gradingCriteria.length}</span></summary>
+            <summary>
+              <span>評分重點</span>
+              <span class="editor-section-count">${assignment.gradingCriteria.length} 項</span>
+              <span class="editor-section-chevron" aria-hidden="true">›</span>
+            </summary>
             <div class="editor-section-body">
               ${listEditor({
                 name: "criteria",
@@ -203,7 +220,11 @@ export function renderAssignmentEdit(root, assignmentId) {
           </details>
 
           <details class="editor-section">
-            <summary>資源與備註</summary>
+            <summary>
+              <span>資源與備註</span>
+              <span class="editor-section-count">${assignment.resources.length + (assignment.notes ? 1 : 0)} 項</span>
+              <span class="editor-section-chevron" aria-hidden="true">›</span>
+            </summary>
             <div class="editor-section-body form-grid">
               <div class="field">
                 <label for="edit-assignment-resource">資源連結</label>

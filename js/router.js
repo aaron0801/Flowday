@@ -21,6 +21,7 @@ let afterOverlayClose = null;
 let restoringOverlay = null;
 let restoringRoute = false;
 let bypassNextRouteGuard = false;
+let suppressNextHashChange = false;
 
 function normalizeHash(path) {
   if (!path) return "#/";
@@ -106,6 +107,10 @@ function handleRoutePop() {
 
   if (navigationGuard && !bypassNextRouteGuard) {
     restoringRoute = true;
+    // popstate 已經移到上一筆 history；先回復目前 route，再讓自訂 guard
+    // 決定是否真正離開。這期間的 hashchange 不可先行 render 上一頁，
+    // 否則 app 會清除 guard，造成 iOS 返回手勢偶發卡住或跳兩層。
+    suppressNextHashChange = true;
     history.forward();
     return;
   }
@@ -141,6 +146,10 @@ export function initRouter(listener) {
   });
 
   window.addEventListener("hashchange", () => {
+    if (suppressNextHashChange) {
+      suppressNextHashChange = false;
+      return;
+    }
     if (window.location.hash === renderedHash) return;
     history.replaceState(routeState(window.location.hash || "#/"), "", window.location.href);
     notifyRoute({ restoreScroll: true });
@@ -182,7 +191,10 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
 export function fallbackRoute(routeName = currentRoute().name) {
   if (routeName === "quick-paste-confirm") return "/quick-paste";
   if (routeName === "quick-paste") return "/";
-  if (routeName === "assignment-edit") return "/assignments";
+  if (routeName === "assignment-edit") {
+    const assignmentId = currentRoute().id;
+    return assignmentId ? `/assignments/${assignmentId}` : "/assignments";
+  }
   if (routeName === "assignment-detail") return "/assignments";
   if (routeName === "course-detail") return "/courses";
   return "/";

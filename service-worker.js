@@ -1,4 +1,4 @@
-const CACHE_NAME = "flowday-shell-v7";
+const CACHE_NAME = "flowday-shell-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -25,6 +25,7 @@ const APP_SHELL = [
   "./js/utils/theme.js",
   "./js/utils/viewport.js",
   "./js/utils/preferences.js",
+  "./js/utils/drafts.js",
   "./js/components/icons.js",
   "./js/components/ui.js",
   "./js/components/feedback.js",

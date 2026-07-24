@@ -228,6 +228,65 @@
   gap: var(--space-3);
 }
 
+.date-settings {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.date-setting-row {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 3.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(7.25rem, auto) 1rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  cursor: pointer;
+}
+
+.date-setting-row + .date-setting-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.date-setting-row > span:first-child {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.date-setting-row input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  text-align: right;
+  box-shadow: none;
+}
+
+.date-setting-row input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.date-setting-row .field-error {
+  position: absolute;
+  right: var(--space-3);
+  bottom: 0.1rem;
+  left: var(--space-3);
+  min-height: 0;
+  pointer-events: none;
+  text-align: right;
+}
+
+.date-setting-chevron {
+  color: var(--color-text-tertiary);
+  font-size: 1.25rem;
+}
+
 .due-fields > *,
 .field-row > * {
   min-width: 0;
