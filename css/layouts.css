@@ -1,0 +1,124 @@
+.app-shell {
+  min-height: 100dvh;
+}
+
+.app-main {
+  width: 100%;
+  min-height: 100dvh;
+  padding:
+    max(var(--space-4), env(safe-area-inset-top))
+    max(var(--space-4), env(safe-area-inset-right))
+    calc(var(--nav-height) + env(safe-area-inset-bottom) + var(--space-8))
+    max(var(--space-4), env(safe-area-inset-left));
+}
+
+.page {
+  width: min(100%, var(--page-max));
+  margin: 0 auto;
+  animation: page-enter var(--duration-page) ease-out;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateX(0.5rem);
+  }
+}
+
+.page-header {
+  display: flex;
+  min-height: var(--touch-target);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.page-header-copy {
+  min-width: 0;
+}
+
+.page-header-copy p {
+  margin-bottom: 0.2rem;
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.page-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.back-header {
+  display: grid;
+  grid-template-columns: var(--touch-target) minmax(0, 1fr) var(--touch-target);
+}
+
+.back-header h1 {
+  overflow: hidden;
+  font-size: 1.125rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-section + .page-section {
+  margin-top: var(--space-6);
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stack-lg {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.bottom-nav {
+  position: fixed;
+  z-index: 50;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  height: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(4, 1fr);
+  padding:
+    0 max(var(--space-2), env(safe-area-inset-right))
+    env(safe-area-inset-bottom)
+    max(var(--space-2), env(safe-area-inset-left));
+  border-top: 1px solid var(--color-divider);
+  background: rgb(250 250 252 / 88%);
+  backdrop-filter: saturate(180%) blur(22px);
+}
+
+.nav-item {
+  position: relative;
+  display: grid;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  align-content: center;
+  justify-items: center;
+  gap: 0.15rem;
+  color: var(--color-text-tertiary);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  transition: color var(--duration-fast), transform var(--duration-fast);
+}
+
+.nav-item.is-active {
+  color: var(--color-primary);
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+}
+
+.nav-icon .icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}

@@ -1,0 +1,57 @@
+@media (min-width: 40rem) {
+  .app-main {
+    padding-top: max(var(--space-8), env(safe-area-inset-top));
+  }
+
+  .sheet-layer {
+    align-items: center;
+    padding: var(--space-6);
+  }
+
+  .sheet {
+    border-radius: var(--radius-sheet);
+  }
+
+  .chip-row {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .assignment-grid,
+  .course-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+}
+
+@media (max-width: 23.75rem) {
+  :root {
+    --text-display: 1.75rem;
+    --text-page-title: 1.5rem;
+  }
+
+  .focus-card {
+    padding: var(--space-4);
+  }
+
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .compact-actions .button {
+    flex: 1 1 calc(50% - var(--space-2));
+  }
+}
+
+@media (display-mode: standalone) {
+  .app-main {
+    padding-top: max(var(--space-5), env(safe-area-inset-top));
+  }
+}
+
+@media (orientation: landscape) and (max-height: 31rem) {
+  .sheet {
+    max-height: 96dvh;
+  }
+}

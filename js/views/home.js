@@ -1,0 +1,252 @@
+import { icon } from "../components/icons.js";
+import { showToast } from "../components/feedback.js";
+import {
+  assignmentCard,
+  checkMarkup,
+  courseStyle,
+  emptyState,
+  progressMarkup,
+} from "../components/ui.js";
+import { openAssignmentForm } from "../modals/assignment-form.js";
+import { openRescheduleSheet } from "../modals/reschedule.js";
+import { navigate } from "../router.js";
+import { getCourse, getState, toggleSubtask } from "../state.js";
+import { dueLabel, getDayDistance, greeting, todayHeading } from "../utils/date.js";
+import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { setAssignmentFilter } from "./assignments.js";
+
+function priorityRank(priority) {
+  return priority === "高" ? 0 : priority === "中" ? 1 : 2;
+}
+
+function focusSort(a, b) {
+  const aDays = getDayDistance(a.dueAt);
+  const bDays = getDayDistance(b.dueAt);
+  const rank = (assignment, days) => {
+    if (days < 0) return 0;
+    if (days === 0) return 1;
+    if (days === 1) return 2;
+    if (assignment.priority === "高") return 3;
+    return 4;
+  };
+  return (
+    rank(a, aDays) - rank(b, bDays) ||
+    priorityRank(a.priority) - priorityRank(b.priority) ||
+    a.progress - b.progress ||
+    new Date(a.dueAt) - new Date(b.dueAt)
+  );
+}
+
+function renderFocusCard(assignment) {
+  const course = getCourse(assignment.courseId);
+  const nextStep = assignment.subtasks.find((task) => task.id === assignment.nextStepId && !task.done)
+    ?? assignment.subtasks.find((task) => !task.done);
+  return raw(html`
+    <article
+      class="focus-card"
+      role="link"
+      tabindex="0"
+      data-assignment-id="${assignment.id}"
+      aria-label="查看最重要作業：${assignment.title}"
+    >
+      <div>
+        <div class="eyebrow">現在最重要</div>
+        <div class="focus-card-course" style="${courseStyle(course)}">
+          <span class="course-dot"></span>
+          <span>${course?.name ?? "未分類課程"} · ${dueLabel(assignment.dueAt, assignment.status)}</span>
+        </div>
+        <h2>${assignment.title}</h2>
+      </div>
+      <div class="focus-next">
+        <span>下一步</span>
+        <strong>${nextStep?.title ?? "確認並安排下一個步驟"}</strong>
+      </div>
+      <div class="focus-progress">
+        ${progressMarkup(assignment.progress)}
+        <strong>${assignment.progress}%</strong>
+      </div>
+    </article>
+  `);
+}
+
+function todayTasks(assignments) {
+  return assignments.flatMap((assignment) =>
+    assignment.subtasks
+      .filter((task) => task.today)
+      .map((task) => ({ ...task, assignmentId: assignment.id, assignmentTitle: assignment.title })),
+  );
+}
+
+function renderToday(assignments) {
+  const tasks = todayTasks(assignments);
+  if (!tasks.length) {
+    return emptyState({
+      title: "今天沒有安排任務",
+      description: "可以休息，或從即將到期的作業中選一項開始。",
+      actionLabel: "查看即將到期",
+      action: "scroll-upcoming",
+    });
+  }
+
+  const sorted = [...tasks].sort((a, b) => Number(a.done) - Number(b.done));
+  return raw(html`
+    <div class="today-list">
+      ${sorted.map((task) => raw(html`
+        <div class="today-task ${task.done ? "is-done" : ""}" data-today-row="${task.id}">
+          ${checkMarkup({
+            checked: task.done,
+            label: task.title,
+            assignmentId: task.assignmentId,
+            itemId: task.id,
+            type: "today",
+          })}
+          <div class="task-copy">
+            <strong>${task.title}</strong>
+            <span>${task.assignmentTitle}</span>
+          </div>
+        </div>
+      `))}
+    </div>
+  `);
+}
+
+function renderUpcoming(assignments) {
+  const groups = [
+    { label: "明天", min: 1, max: 1 },
+    { label: "3 天內", min: 2, max: 3 },
+    { label: "7 天內", min: 4, max: 7 },
+  ];
+  const sections = groups
+    .map((group) => {
+      const items = assignments
+        .filter((assignment) => {
+          const distance = getDayDistance(assignment.dueAt);
+          return assignment.status !== "已完成" && distance >= group.min && distance <= group.max;
+        })
+        .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+      if (!items.length) return "";
+      return raw(html`
+        <div class="upcoming-group">
+          <div class="upcoming-label">${group.label}</div>
+          <div class="stack">
+            ${items.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
+          </div>
+        </div>
+      `);
+    })
+    .filter(Boolean);
+
+  return sections.length
+    ? raw(sections.map((section) => section.__safeHTML).join(""))
+    : raw(html`<div class="card note-card"><p>接下來 7 天沒有其他作業到期。</p></div>`);
+}
+
+export function renderHome(root) {
+  const { assignments } = getState();
+  const active = assignments.filter((assignment) => assignment.status !== "已完成");
+  const focus = [...active].sort(focusSort)[0];
+  const overdue = active.filter((assignment) => getDayDistance(assignment.dueAt) < 0);
+
+  setHTML(
+    root,
+    html`
+      <div class="page home-page">
+        <header class="page-header home-greeting">
+          <div>
+            <p class="date">${todayHeading()}</p>
+            <h1>${greeting()}，小海</h1>
+          </div>
+          <button class="icon-button primary" type="button" data-action="add-assignment" aria-label="新增作業">
+            ${raw(icon("plus"))}
+          </button>
+        </header>
+
+        ${focus
+          ? renderFocusCard(focus)
+          : emptyState({
+              title: "目前沒有進行中的作業",
+              description: "新增一份作業，開始安排接下來的進度。",
+              actionLabel: "新增作業",
+              action: "add-assignment",
+            })}
+
+        <section class="page-section">
+          <div class="section-heading">
+            <h2>今天</h2>
+            <span class="section-count">${todayTasks(assignments).filter((task) => !task.done).length} 項待完成</span>
+          </div>
+          ${renderToday(assignments)}
+        </section>
+
+        ${overdue.length
+          ? raw(html`
+              <section class="page-section">
+                <div class="inline-notice">
+                  <p>有 ${overdue.length} 份作業已超過原訂日期。</p>
+                  <div class="notice-actions">
+                    <button class="button secondary" type="button" data-action="view-overdue">查看</button>
+                    <button class="button ghost" type="button" data-action="reschedule">重新安排</button>
+                  </div>
+                </div>
+              </section>
+            `)
+          : ""}
+
+        <section class="page-section" id="upcoming-section">
+          <div class="section-heading">
+            <h2>即將到期</h2>
+          </div>
+          ${renderUpcoming(assignments)}
+        </section>
+      </div>
+    `,
+  );
+
+  bindHome(root);
+}
+
+function bindHome(root) {
+  qs("[data-action='add-assignment']", root)?.addEventListener("click", () =>
+    openAssignmentForm({ onSaved: () => renderHome(root) }),
+  );
+  qs("[data-action='view-overdue']", root)?.addEventListener("click", () => {
+    setAssignmentFilter("已逾期");
+    navigate("/assignments");
+  });
+  qs("[data-action='reschedule']", root)?.addEventListener("click", () =>
+    openRescheduleSheet(() => renderHome(root)),
+  );
+  qs("[data-action='scroll-upcoming']", root)?.addEventListener("click", () =>
+    qs("#upcoming-section", root)?.scrollIntoView({ behavior: "smooth" }),
+  );
+
+  root.querySelectorAll("[data-assignment-id]").forEach((card) => {
+    const open = () => navigate(`/assignments/${card.dataset.assignmentId}`);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+  });
+
+  root.querySelectorAll("[data-check-type='today']").forEach((input) => {
+    input.addEventListener("change", () => {
+      const row = input.closest(".today-task");
+      const wasDone = !input.checked;
+      row.classList.add("is-completing");
+      window.setTimeout(() => {
+        toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
+        renderHome(root);
+        showToast(input.checked ? "已完成今日任務" : "已恢復今日任務", {
+          actionLabel: "復原",
+          onAction: () => {
+            toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
+            renderHome(root);
+          },
+        });
+      }, 360);
+    });
+  });
+}

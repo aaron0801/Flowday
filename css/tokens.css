@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light dark;
+
+  --color-app: #f5f5f7;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f9f9fb;
+  --color-surface-raised: #ffffff;
+  --color-text: #1d1d1f;
+  --color-text-secondary: #6e6e73;
+  --color-text-tertiary: #8e8e93;
+  --color-divider: rgb(0 0 0 / 8%);
+  --color-divider-strong: rgb(0 0 0 / 14%);
+  --color-overlay: rgb(0 0 0 / 32%);
+  --color-primary: #007aff;
+  --color-primary-soft: rgb(0 122 255 / 10%);
+  --color-danger: #ff3b30;
+  --color-danger-soft: rgb(255 59 48 / 10%);
+  --color-success: #248a3d;
+  --color-success-soft: rgb(52 199 89 / 11%);
+  --color-warning: #c76d00;
+  --color-warning-soft: rgb(255 159 10 / 12%);
+  --color-focus-card: #1d1d1f;
+  --color-focus-card-text: #f5f5f7;
+  --color-focus-card-muted: rgb(245 245 247 / 68%);
+  --color-focus-card-line: rgb(255 255 255 / 16%);
+
+  --course-blue: #3578d4;
+  --course-green: #2e8b57;
+  --course-purple: #8064c7;
+  --course-orange: #d47726;
+  --course-pink: #c65d7b;
+  --course-cyan: #238998;
+  --course-yellow: #b88312;
+  --course-gray: #73737a;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Noto Sans TC", sans-serif;
+  --text-display: 2rem;
+  --text-page-title: 1.625rem;
+  --text-card-title: 1.125rem;
+  --text-body: 1rem;
+  --text-small: 0.875rem;
+  --text-label: 0.75rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  --radius-label: 0.5rem;
+  --radius-input: 0.75rem;
+  --radius-button: 0.75rem;
+  --radius-card: 1rem;
+  --radius-sheet: 1.5rem;
+  --touch-target: 2.75rem;
+  --page-max: 46rem;
+  --nav-height: 4.25rem;
+
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 130ms;
+  --duration-page: 210ms;
+  --shadow-float: 0 12px 36px rgb(0 0 0 / 12%);
+}

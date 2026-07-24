@@ -1,0 +1,88 @@
+const CACHE_NAME = "flowday-shell-v5";
+const APP_SHELL = [
+  "./",
+  "./index.html",
+  "./offline.html",
+  "./manifest.webmanifest",
+  "./icons/flowday-icon.svg",
+  "./css/tokens.css",
+  "./css/reset.css",
+  "./css/base.css",
+  "./css/components.css",
+  "./css/layouts.css",
+  "./css/pages.css",
+  "./css/themes.css",
+  "./css/responsive.css",
+  "./js/app.js",
+  "./js/router.js",
+  "./js/state.js",
+  "./js/mock-data.js",
+  "./js/utils/dom.js",
+  "./js/utils/date.js",
+  "./js/utils/theme.js",
+  "./js/components/icons.js",
+  "./js/components/ui.js",
+  "./js/components/feedback.js",
+  "./js/views/home.js",
+  "./js/views/assignments.js",
+  "./js/views/assignment-detail.js",
+  "./js/views/courses.js",
+  "./js/views/course-detail.js",
+  "./js/views/settings.js",
+  "./js/views/not-found.js",
+  "./js/modals/sheet.js",
+  "./js/modals/assignment-form.js",
+  "./js/modals/course-form.js",
+  "./js/modals/task-actions.js",
+  "./js/modals/reschedule.js"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))),
+  );
+  self.clients.claim();
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          return response;
+        })
+        .catch(async () => (await caches.match("./index.html")) || caches.match("./offline.html")),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
+    }),
+  );
+});

@@ -1,0 +1,34 @@
+{
+  "id": "./",
+  "name": "Flowday",
+  "short_name": "Flowday",
+  "description": "為大學生設計的作業與專案推進工具。",
+  "lang": "zh-Hant",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F5F7",
+  "theme_color": "#F5F5F7",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/flowday-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "查看作業",
+      "short_name": "作業",
+      "url": "./#/assignments"
+    },
+    {
+      "name": "查看課程",
+      "short_name": "課程",
+      "url": "./#/courses"
+    }
+  ]
+}

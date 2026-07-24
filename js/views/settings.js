@@ -1,0 +1,192 @@
+import { showToast } from "../components/feedback.js";
+import { pageHeader } from "../components/ui.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
+import {
+  clearAllData,
+  exportSnapshot,
+  getState,
+  importSnapshot,
+  restoreDemoData,
+  updateSetting,
+} from "../state.js";
+import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { applyTheme } from "../utils/theme.js";
+
+export function renderSettings(root) {
+  const { settings, courses, assignments } = getState();
+  setHTML(
+    root,
+    html`
+      <div class="page settings-page">
+        ${pageHeader({ title: "設定" })}
+
+        <section class="page-section">
+          <div class="section-heading"><h2>顯示</h2></div>
+          <div class="settings-group">
+            <div class="settings-row" style="display: block; padding-block: var(--space-3)">
+              <div class="segmented" role="radiogroup" aria-label="顯示模式">
+                ${[
+                  ["auto", "自動"],
+                  ["light", "淺色"],
+                  ["dark", "深色"],
+                ].map(([value, label]) => raw(html`
+                  <label>
+                    <input type="radio" name="theme" value="${value}" ${settings.theme === value ? raw("checked") : ""} />
+                    ${label}
+                  </label>
+                `))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page-section">
+          <div class="section-heading"><h2>偏好</h2></div>
+          <div class="settings-group">
+            <div class="settings-row">
+              <label for="default-deadline">預設截止時間</label>
+              <input id="default-deadline" type="time" value="${settings.defaultDeadline}" data-setting="defaultDeadline" />
+            </div>
+            <div class="settings-row">
+              <label for="week-start">一週開始日</label>
+              <select id="week-start" data-setting="weekStart">
+                <option value="monday" ${settings.weekStart === "monday" ? raw("selected") : ""}>星期一</option>
+                <option value="sunday" ${settings.weekStart === "sunday" ? raw("selected") : ""}>星期日</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <span>完成作業自動封存</span>
+              <label class="switch">
+                <input type="checkbox" data-setting="autoArchive" ${settings.autoArchive ? raw("checked") : ""} aria-label="完成作業自動封存" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <p class="prototype-note">偏好設定目前只保留在本次開啟期間。</p>
+        </section>
+
+        <section class="page-section">
+          <div class="section-heading"><h2>資料</h2><span class="status-badge">原型</span></div>
+          <div class="settings-group">
+            <button class="settings-action" type="button" data-action="export-data">
+              匯出示範備份
+            </button>
+            <button class="settings-action" type="button" data-action="import-data">
+              匯入示範備份
+            </button>
+            <input type="file" accept="application/json,.json" hidden data-import-file />
+            <button class="settings-action danger-text" type="button" data-action="clear-data">
+              清除全部示範資料
+            </button>
+            ${!courses.length && !assignments.length
+              ? raw(html`<button class="settings-action" type="button" data-action="restore-demo">恢復示範資料</button>`)
+              : ""}
+          </div>
+          <p class="prototype-note">匯入、匯出與清除只作用於目前的記憶體資料，不會寫入雲端。</p>
+        </section>
+
+        <section class="page-section">
+          <div class="section-heading"><h2>關於</h2></div>
+          <div class="settings-group">
+            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.0</span></div>
+            <div class="settings-row"><span>資料保存</span><span class="muted">本次開啟期間</span></div>
+            <button class="settings-action" type="button" data-action="privacy">隱私說明</button>
+          </div>
+        </section>
+      </div>
+    `,
+  );
+  bindSettings(root);
+}
+
+function bindSettings(root) {
+  root.querySelectorAll('input[name="theme"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      updateSetting("theme", radio.value);
+      applyTheme(radio.value);
+      showToast("顯示模式已更新");
+    });
+  });
+  root.querySelectorAll("[data-setting]").forEach((input) => {
+    if (input.name === "theme") return;
+    input.addEventListener("change", () => {
+      const value = input.type === "checkbox" ? input.checked : input.value;
+      updateSetting(input.dataset.setting, value);
+      showToast("偏好已更新");
+    });
+  });
+  qs("[data-action='export-data']", root)?.addEventListener("click", exportData);
+  const fileInput = qs("[data-import-file]", root);
+  qs("[data-action='import-data']", root)?.addEventListener("click", () => fileInput.click());
+  fileInput?.addEventListener("change", () => importData(fileInput, root));
+  qs("[data-action='clear-data']", root)?.addEventListener("click", () => {
+    openConfirm({
+      title: "清除全部示範資料？",
+      message: "目前課程與作業會從這次原型工作階段移除。你仍可在設定頁恢復預設示範資料。",
+      confirmLabel: "清除資料",
+      danger: true,
+      onConfirm: () => {
+        clearAllData();
+        renderSettings(root);
+        showToast("示範資料已清除");
+      },
+    });
+  });
+  qs("[data-action='restore-demo']", root)?.addEventListener("click", () => {
+    restoreDemoData();
+    renderSettings(root);
+    showToast("示範資料已恢復");
+  });
+  qs("[data-action='privacy']", root)?.addEventListener("click", openPrivacy);
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(exportSnapshot(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `flowday-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("示範備份已匯出");
+}
+
+async function importData(input, root) {
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const snapshot = JSON.parse(await file.text());
+    importSnapshot(snapshot);
+    applyTheme(getState().settings.theme);
+    renderSettings(root);
+    showToast("示範備份已匯入");
+  } catch {
+    showToast("匯入失敗：請選擇有效的 Flowday JSON 備份");
+  } finally {
+    input.value = "";
+  }
+}
+
+function openPrivacy() {
+  const sheet = openSheet({
+    title: "隱私說明",
+    body: html`
+      <div class="stack-lg">
+        <div>
+          <h3>第一階段原型</h3>
+          <p>Flowday 目前不包含登入、分析工具、廣告或雲端服務。</p>
+        </div>
+        <div>
+          <h3>資料範圍</h3>
+          <p>課程、作業與偏好只保留在瀏覽器目前的記憶體中；重新載入後會回到示範資料。</p>
+        </div>
+        <div>
+          <h3>外部連結</h3>
+          <p>作業資源會在新分頁開啟。離開 Flowday 後，將適用該網站自己的隱私規則。</p>
+        </div>
+      </div>
+    `,
+    footer: html`<button class="button primary full" type="button" data-privacy-close>知道了</button>`,
+  });
+  qs("[data-privacy-close]", sheet.parentElement).addEventListener("click", () => closeSheet());
+}
