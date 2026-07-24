@@ -8,9 +8,18 @@ import {
   progressMarkup,
 } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
-import { openRescheduleSheet } from "../modals/reschedule.js";
+import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { getCourse, getState, selectTasksForDate, toggleSubtask, updateUi } from "../state.js";
+import {
+  completeAssignment,
+  getAssignment,
+  getCourse,
+  getState,
+  reopenAssignment,
+  selectTasksForDate,
+  toggleSubtask,
+  updateUi,
+} from "../state.js";
 import {
   dueLabel,
   getDayDistance,
@@ -70,7 +79,7 @@ function renderFocusCard(assignment) {
       </div>
       <div class="focus-progress">
         ${progressMarkup(assignment.progress)}
-        <strong>${assignment.progress}%</strong>
+        <strong>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</strong>
       </div>
     </article>
   `);
@@ -133,33 +142,26 @@ function renderScheduledTasks(
 }
 
 function renderUpcoming(assignments) {
-  const groups = [
-    { label: "明天", min: 1, max: 1 },
-    { label: "3 天內", min: 2, max: 3 },
-    { label: "7 天內", min: 4, max: 7 },
-  ];
-  const sections = groups
-    .map((group) => {
-      const items = assignments
-        .filter((assignment) => {
-          const distance = getDayDistance(assignment.dueAt);
-          return assignment.status !== "已完成" && distance >= group.min && distance <= group.max;
-        })
-        .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-      if (!items.length) return "";
-      return raw(html`
-        <div class="upcoming-group">
-          <div class="upcoming-label">${group.label}</div>
-          <div class="stack">
-            ${items.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
-          </div>
-        </div>
-      `);
+  const eligible = assignments
+    .filter((assignment) => {
+      const distance = getDayDistance(assignment.dueAt);
+      return assignment.status !== "已完成" && distance >= 1 && distance <= 7;
     })
-    .filter(Boolean);
-
-  return sections.length
-    ? raw(sections.map((section) => section.__safeHTML).join(""))
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const visible = eligible.slice(0, 3);
+  return visible.length
+    ? raw(html`
+        <div class="stack">
+          ${visible.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
+        </div>
+        ${eligible.length > visible.length
+          ? raw(html`
+              <button class="completed-toggle" type="button" data-action="view-all-upcoming">
+                查看其餘 ${eligible.length - visible.length} 份
+              </button>
+            `)
+          : ""}
+      `)
     : raw(html`<div class="card note-card"><p>接下來 7 天沒有其他作業到期。</p></div>`);
 }
 
@@ -224,12 +226,9 @@ export function renderHome(root) {
         ${overdue.length
           ? raw(html`
               <section class="page-section">
-                <div class="inline-notice">
-                  <p>有 ${overdue.length} 份作業已超過原訂日期。</p>
-                  <div class="notice-actions">
-                    <button class="button secondary" type="button" data-action="view-overdue">查看</button>
-                    <button class="button ghost" type="button" data-action="reschedule">重新安排</button>
-                  </div>
+                <div class="overdue-summary-row card">
+                  <span>${overdue.length} 份作業已逾期</span>
+                  <button class="text-button" type="button" data-action="view-overdue">查看</button>
                 </div>
               </section>
             `)
@@ -254,8 +253,8 @@ function bindHome(root) {
     setAssignmentFilter("已逾期");
     navigate("/assignments");
   });
-  qs("[data-action='reschedule']", root)?.addEventListener("click", () =>
-    openRescheduleSheet(() => renderHome(root)),
+  qs("[data-action='view-all-upcoming']", root)?.addEventListener("click", () =>
+    navigate("/assignments"),
   );
   qs("[data-action='scroll-upcoming']", root)?.addEventListener("click", () =>
     qs("#upcoming-section", root)?.scrollIntoView({ behavior: "smooth" }),
@@ -288,6 +287,29 @@ function bindHome(root) {
           renderHome(root);
         },
       });
+      if (input.checked) offerCompletionFromHome(input.dataset.assignmentId, root);
     });
+  });
+}
+
+function offerCompletionFromHome(assignmentId, root) {
+  const assignment = getAssignment(assignmentId);
+  if (!assignment || assignment.status === "已完成" || assignment.actualProgress !== 100) return;
+  openConfirm({
+    title: "所有項目都已完成",
+    message: `要將「${assignment.title}」標記為已完成嗎？`,
+    confirmLabel: "標記完成",
+    cancelLabel: "稍後再說",
+    onConfirm: () => {
+      completeAssignment(assignmentId);
+      renderHome(root);
+      showToast("作業已移到已完成作業", {
+        actionLabel: "復原",
+        onAction: () => {
+          reopenAssignment(assignmentId);
+          renderHome(root);
+        },
+      });
+    },
   });
 }

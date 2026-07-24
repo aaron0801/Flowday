@@ -41,7 +41,10 @@ button,
   touch-action: manipulation;
 }
 
-.button:active,
+.button:active {
+  opacity: 0.78;
+}
+
 .icon-button:active {
   opacity: 0.78;
   transform: scale(0.98);

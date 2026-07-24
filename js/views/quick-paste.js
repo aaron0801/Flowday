@@ -1,9 +1,9 @@
 import { showToast } from "../components/feedback.js";
-import { courseStyle } from "../components/ui.js";
+import { bindDateSettingRows, courseStyle } from "../components/ui.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { confidenceLabel } from "../parser/confidence.js";
-import { parseAssignmentText } from "../parser/assignment-parser.js";
+import { buildReviewModel, parseAssignmentText } from "../parser/assignment-parser.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
 import { createAssignment, getCourse, getState, updateUi } from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
@@ -30,6 +30,7 @@ function installLeaveGuard({ getStage, onDiscard }) {
     const copy = quickPasteLeaveCopy(stage);
     if (!copy) {
       setUnsaved(false);
+      setNavigationGuard(null);
       proceed();
       return;
     }
@@ -212,6 +213,42 @@ function mergeParsedAssignments(parsed, selectedIds) {
   };
 }
 
+function applyPreselectedCourse(parsed, courseId) {
+  if (!courseId) return parsed;
+  const course = getCourse(courseId);
+  if (!course) return parsed;
+  const assignments = parsed.assignments.map((assignment) => {
+    const detectedCourseId = assignment.courseCandidate.value;
+    const conflict = Boolean(detectedCourseId && detectedCourseId !== courseId);
+    const warning = conflict
+      ? {
+          code: "course-conflict",
+          message: `公告看起來屬於「${assignment.courseCandidate.label}」，目前保留來源課程「${course.name}」，請確認。`,
+          severity: "warning",
+        }
+      : null;
+    return {
+      ...assignment,
+      courseCandidate: {
+        ...assignment.courseCandidate,
+        value: courseId,
+        normalizedValue: courseId,
+        label: course.name,
+        detectedCourseId: detectedCourseId || null,
+        confidence: conflict ? "medium" : "high",
+        needsConfirmation: conflict,
+      },
+      warnings: warning
+        ? [...assignment.warnings.filter((item) => item.code !== "missing-course"), warning]
+        : assignment.warnings.filter((item) => item.code !== "missing-course"),
+      needsConfirmation: assignment.needsConfirmation || conflict,
+    };
+  });
+  const contextual = { ...parsed, assignments };
+  contextual.reviewModel = buildReviewModel(contextual);
+  return contextual;
+}
+
 export function renderQuickPaste(root) {
   const draft = getState().ui.quickPaste ?? { sourceText: "", parsed: null };
   const fallback = returnRoute(draft);
@@ -277,6 +314,7 @@ export function renderQuickPaste(root) {
       parsed: null,
       stage: "input",
       returnTo: fallback,
+      preselectedCourseId: draft.preselectedCourseId ?? "",
     });
   };
   resizeTextarea();
@@ -306,6 +344,7 @@ export function renderQuickPaste(root) {
       parsed: null,
       stage: "input",
       returnTo: fallback,
+      preselectedCourseId: "",
     }),
   });
 
@@ -317,7 +356,8 @@ export function renderQuickPaste(root) {
       source.focus();
       return;
     }
-    const parsed = parseAssignmentText(value, { courses: getState().courses });
+    let parsed = parseAssignmentText(value, { courses: getState().courses });
+    parsed = applyPreselectedCourse(parsed, draft.preselectedCourseId);
     updateUi("quickPaste", {
       sourceText: value,
       parsed,
@@ -328,7 +368,7 @@ export function renderQuickPaste(root) {
     stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);
-    navigate("/quick-paste/confirm", { bypassGuard: true });
+    navigate("/quick-paste/confirm", { replace: true, bypassGuard: true });
   });
 }
 
@@ -382,9 +422,11 @@ export function renderQuickPasteConfirm(root) {
       parsed: null,
       stage: "input",
       returnTo: fallback,
+      preselectedCourseId: "",
     }),
   });
   qs("[data-confirm-cancel]", root).addEventListener("click", () => back(fallback));
+  bindDateSettingRows(form);
   bindReviewForm(form);
 
   form.addEventListener("submit", (event) => {
@@ -462,6 +504,7 @@ function renderSummary(root, draft, fallback) {
       parsed: null,
       stage: "input",
       returnTo: fallback,
+      preselectedCourseId: "",
     }),
   });
   qs("[data-summary-cancel]", root).addEventListener("click", () => back(fallback));
@@ -549,12 +592,14 @@ function reviewAssignment(assignment, index) {
             <label class="date-setting-row field" data-review-field="dueDate">
               <span>截止日期</span>
               <input type="date" data-review-date value="${assignment.dueDate.value}" aria-label="截止日期" required />
+              <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
               <span class="field-error"></span>
               <span class="date-setting-chevron" aria-hidden="true">›</span>
             </label>
             <label class="date-setting-row field">
               <span>截止時間</span>
-              <input type="time" data-review-time value="${assignment.dueTime.value || "23:59"}" aria-label="截止時間" />
+              <input type="time" data-review-time value="${assignment.dueTime.value}" aria-label="截止時間" />
+              <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
               <span class="date-setting-chevron" aria-hidden="true">›</span>
             </label>
           </div>
@@ -813,6 +858,7 @@ function renderCreated(root, draft, fallback) {
     createdIds: [],
     created: false,
     returnTo: fallback,
+    preselectedCourseId: "",
   });
   qs("[data-created-view]", root).addEventListener("click", () => {
     clearDraft();

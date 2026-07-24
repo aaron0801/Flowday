@@ -4,7 +4,7 @@ import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { deleteCourse, getCourse, getState } from "../state.js";
+import { deleteCourse, getCourse, getState, updateUi } from "../state.js";
 import { dueLabel } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -41,11 +41,11 @@ export function renderCourseDetail(root, courseId) {
     html`
       <div class="page course-detail-page">
         ${backHeader(
-          course.name,
+          "課程詳情",
           "/courses",
           raw(html`
-            <button class="icon-button" type="button" data-action="course-menu" aria-label="課程操作">
-              ${raw(icon("more"))}
+            <button class="icon-button primary" type="button" data-action="add-course-assignment" aria-label="新增到 ${course.name}">
+              ${raw(icon("plus"))}
             </button>
           `),
         )}
@@ -55,9 +55,9 @@ export function renderCourseDetail(root, courseId) {
             <span class="course-dot"></span>
             <span>課程</span>
           </div>
-          <h1>${course.name}</h1>
+          <h2>${course.name}</h2>
           <p>${course.teacher}</p>
-          <button class="button primary" type="button" data-action="add-course-assignment">新增作業</button>
+          <button class="button secondary" type="button" data-action="course-menu">課程設定</button>
           <div class="detail-meta">
             <span class="tag">${active.length} 份未完成</span>
             <span class="tag">${completed.length} 份已完成</span>
@@ -72,12 +72,10 @@ export function renderCourseDetail(root, courseId) {
             : raw(html`<div class="card note-card"><p>這門課目前沒有未完成作業。</p></div>`)}
         </section>
 
-        <section class="page-section">
-          <div class="section-heading"><h2>已完成作業</h2><span class="section-count">${completed.length}</span></div>
-          ${completed.length
-            ? raw(html`<div class="stack">${completed.map((assignment) => assignmentCard(assignment, course))}</div>`)
-            : raw(html`<div class="card note-card"><p>完成的作業會整理在這裡。</p></div>`)}
-        </section>
+        <button class="completed-assignments-entry" type="button" data-action="view-completed">
+          <span>已完成作業</span>
+          <span>${completed.length} 份&nbsp; ›</span>
+        </button>
       </div>
     `,
   );
@@ -86,12 +84,12 @@ export function renderCourseDetail(root, courseId) {
 
 function bindCourseDetail(root, course) {
   qs("[data-action='add-course-assignment']", root)?.addEventListener("click", () =>
-    openAssignmentForm({
-      preselectedCourseId: course.id,
-      onSaved: (assignmentId) => navigate(`/assignments/${assignmentId}`),
-    }),
+    openCourseAssignmentMenu(course),
   );
   qs("[data-action='course-menu']", root)?.addEventListener("click", () => openCourseMenu(course.id, root));
+  qs("[data-action='view-completed']", root)?.addEventListener("click", () =>
+    navigate("/assignments/completed"),
+  );
   root.querySelectorAll("[data-assignment-id]").forEach((card) => {
     const open = () => navigate(`/assignments/${card.dataset.assignmentId}`);
     card.addEventListener("click", open);
@@ -101,6 +99,44 @@ function bindCourseDetail(root, course) {
         open();
       }
     });
+  });
+}
+
+function openCourseAssignmentMenu(course) {
+  const sheet = openSheet({
+    title: `新增到「${course.name}」`,
+    body: html`
+      <div class="add-menu-list">
+        <button class="add-menu-row" type="button" data-course-add="paste">
+          <strong>快速貼上作業</strong>
+          <span>保留目前課程並檢查辨識衝突</span>
+        </button>
+        <button class="add-menu-row" type="button" data-course-add="manual">
+          <strong>手動新增作業</strong>
+          <span>預先選取目前課程</span>
+        </button>
+      </div>
+    `,
+  });
+  qs("[data-course-add='paste']", sheet).addEventListener("click", () => {
+    closeSheet(() => {
+      updateUi("quickPaste", {
+        sourceText: "",
+        parsed: null,
+        stage: "input",
+        returnTo: `/courses/${course.id}`,
+        preselectedCourseId: course.id,
+      });
+      navigate("/quick-paste");
+    });
+  });
+  qs("[data-course-add='manual']", sheet).addEventListener("click", () => {
+    closeSheet(() =>
+      openAssignmentForm({
+        preselectedCourseId: course.id,
+        onSaved: (assignmentId) => navigate(`/assignments/${assignmentId}`),
+      }),
+    );
   });
 }
 

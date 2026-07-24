@@ -1,5 +1,5 @@
 import { initialAssignments, initialCourses, initialSettings } from "./mock-data.js";
-import { combineDateTime, localDateKey, todayKey } from "./utils/date.js";
+import { combineDateTime, getDayDistance, localDateKey, todayKey } from "./utils/date.js";
 import { uid } from "./utils/dom.js";
 import { loadPreferences, savePreferences } from "./utils/preferences.js";
 
@@ -50,6 +50,14 @@ function normalizeAssignmentData(courses, assignments, preferences = initialSett
     normalized.assignments.push({
       ...assignment,
       archived: Boolean(assignment.archived),
+      completedAt:
+        assignment.completedAt
+        ?? (assignment.status === "已完成"
+          ? assignment.updatedAt ?? assignment.dueAt ?? combineDateTime(localDateKey(), "12:00")
+          : null),
+      manualInProgress:
+        assignment.manualInProgress
+        ?? (assignment.status === "進行中"),
       createdAt: assignment.createdAt || combineDateTime(localDateKey(), "12:00"),
     });
     subtasks.forEach((task, index) => {
@@ -122,26 +130,36 @@ function progressFor(assignmentId) {
     ...state.tasks.filter((task) => task.assignmentId === assignmentId),
     ...state.deliverables.filter((item) => item.assignmentId === assignmentId),
   ];
-  if (!items.length) return 0;
+  if (!items.length) return null;
   return Math.round((items.filter((item) => item.done).length / items.length) * 100);
+}
+
+function statusFor(record) {
+  if (record.completedAt) return "已完成";
+  const tasks = state.tasks.filter((task) => task.assignmentId === record.id);
+  const deliveries = state.deliverables.filter((item) => item.assignmentId === record.id);
+  const hasProgress = [...tasks, ...deliveries].some((item) => item.done);
+  const hasSchedule = tasks.some((task) => task.scheduledDate);
+  if (record.manualInProgress || record.nextStepId || hasProgress || hasSchedule) return "進行中";
+  return "未開始";
 }
 
 function composedAssignment(record) {
   if (!record) return null;
-  const progress = progressFor(record.id);
+  const actualProgress = progressFor(record.id);
+  const status = statusFor(record);
+  const progress = status === "已完成" ? 100 : actualProgress;
   return {
     ...record,
+    status,
     progress,
+    actualProgress,
     ...assignmentItems(record.id),
   };
 }
 
 function syncCompletionStatus(assignmentId) {
-  const assignment = assignmentRecord(assignmentId);
-  if (!assignment) return;
-  const progress = progressFor(assignmentId);
-  if (progress === 100) assignment.status = "已完成";
-  else if (assignment.status === "已完成") assignment.status = "進行中";
+  return Boolean(assignmentRecord(assignmentId));
 }
 
 function replaceOwnedItems(collectionName, assignmentId, items, prefix) {
@@ -185,7 +203,6 @@ function assignmentPayload(values, existing = {}) {
         ? combineDateTime(values.dueDate, values.dueTime)
         : existing.dueAt ?? combineDateTime(localDateKey(), "23:59")),
     priority: values.priority ?? existing.priority ?? "中",
-    status: values.status ?? existing.status ?? "未開始",
     description: String(values.description ?? existing.description ?? "").trim(),
     notes: String(values.notes ?? existing.notes ?? "").trim(),
     archived: values.archived ?? existing.archived ?? false,
@@ -196,7 +213,29 @@ function assignmentPayload(values, existing = {}) {
     parsedAt: values.parsedAt ?? existing.parsedAt ?? "",
     sourceSegments: clone(values.sourceSegments ?? existing.sourceSegments ?? []),
     parserWarnings: clone(values.parserWarnings ?? existing.parserWarnings ?? []),
+    completedAt: values.completedAt ?? existing.completedAt ?? null,
+    manualInProgress: values.manualInProgress ?? existing.manualInProgress ?? false,
   };
+}
+
+function applyRequestedStatus(assignment, status) {
+  if (!status) return;
+  if (status === "已完成") {
+    assignment.completedAt ||= currentLocalDateTime();
+    assignment.manualInProgress = false;
+  } else if (status === "進行中") {
+    assignment.completedAt = null;
+    assignment.manualInProgress = true;
+  } else if (status === "未開始") {
+    assignment.completedAt = null;
+    assignment.manualInProgress = false;
+  }
+}
+
+function currentLocalDateTime(reference = new Date()) {
+  const hour = String(reference.getHours()).padStart(2, "0");
+  const minute = String(reference.getMinutes()).padStart(2, "0");
+  return combineDateTime(localDateKey(reference), `${hour}:${minute}`);
 }
 
 export function getState() {
@@ -227,7 +266,10 @@ export function selectAssignments({ includeArchived = false } = {}) {
 
 export function selectTasksForDate(dateKey) {
   return state.tasks
-    .filter((task) => task.scheduledDate === dateKey)
+    .filter((task) =>
+      task.scheduledDate === dateKey
+      && statusFor(assignmentRecord(task.assignmentId)) !== "已完成",
+    )
     .map((task) => {
       const assignment = composedAssignment(assignmentRecord(task.assignmentId));
       return {
@@ -260,6 +302,7 @@ export function createAssignment(values) {
     createdAt: combineDateTime(localDateKey(), "12:00"),
     nextStepId: "",
   };
+  applyRequestedStatus(assignment, values.status);
   state.assignments.unshift(assignment);
   replaceOwnedItems("tasks", id, values.subtasks ?? [], "task");
   replaceOwnedItems("deliverables", id, values.deliverables ?? [], "delivery");
@@ -280,6 +323,7 @@ export function updateAssignment(assignmentId, values) {
   const assignment = assignmentRecord(assignmentId);
   if (!assignment) return false;
   Object.assign(assignment, assignmentPayload(values, assignment));
+  applyRequestedStatus(assignment, values.status);
 
   if (values.subtasks) replaceOwnedItems("tasks", assignmentId, values.subtasks, "task");
   if (values.deliverables) replaceOwnedItems("deliverables", assignmentId, values.deliverables, "delivery");
@@ -315,6 +359,24 @@ export function archiveAssignment(assignmentId, archived = true) {
   if (!assignment) return false;
   assignment.archived = archived;
   emit("archiveAssignment");
+  return true;
+}
+
+export function completeAssignment(assignmentId) {
+  const assignment = assignmentRecord(assignmentId);
+  if (!assignment || assignment.completedAt) return Boolean(assignment);
+  assignment.completedAt = currentLocalDateTime();
+  assignment.manualInProgress = false;
+  emit("completeAssignment");
+  return true;
+}
+
+export function reopenAssignment(assignmentId) {
+  const assignment = assignmentRecord(assignmentId);
+  if (!assignment) return false;
+  assignment.completedAt = null;
+  assignment.manualInProgress = false;
+  emit("reopenAssignment");
   return true;
 }
 
@@ -456,6 +518,83 @@ export function updatePreferences(updates) {
   Object.assign(state.preferences, savePreferences(state.preferences));
   emit("updatePreferences");
   return clone(state.preferences);
+}
+
+export function toggleCoursePin(courseId) {
+  if (!getCourse(courseId)) return false;
+  const pinned = new Set(state.preferences.pinnedCourseIds ?? []);
+  if (pinned.has(courseId)) pinned.delete(courseId);
+  else pinned.add(courseId);
+  updatePreferences({ pinnedCourseIds: [...pinned] });
+  return pinned.has(courseId);
+}
+
+function courseMetrics(courseId) {
+  const assignments = selectAssignments()
+    .filter((assignment) => assignment.courseId === courseId && assignment.status !== "已完成");
+  const distances = assignments.map((assignment) => getDayDistance(assignment.dueAt));
+  const progressValues = assignments
+    .map((assignment) => assignment.progress)
+    .filter(Number.isFinite);
+  return {
+    assignments,
+    overdue: distances.filter((distance) => distance < 0).length,
+    dueToday: distances.filter((distance) => distance === 0).length,
+    dueTomorrow: distances.filter((distance) => distance === 1).length,
+    dueSoon: distances.filter((distance) => distance >= 2 && distance <= 3).length,
+    highPriority: assignments.filter((assignment) => assignment.priority === "高").length,
+    nearestDistance: distances.length ? Math.min(...distances) : Number.POSITIVE_INFINITY,
+    averageRemaining: progressValues.length
+      ? 100 - Math.round(progressValues.reduce((sum, value) => sum + value, 0) / progressValues.length)
+      : 100,
+  };
+}
+
+function compareCourseMetrics(a, b, sort) {
+  if (sort === "最近到期") {
+    return a.metrics.nearestDistance - b.metrics.nearestDistance;
+  }
+  if (sort === "未完成最多") {
+    return b.metrics.assignments.length - a.metrics.assignments.length;
+  }
+  if (sort === "高優先度最多") {
+    return b.metrics.highPriority - a.metrics.highPriority;
+  }
+  if (sort === "進度最落後") {
+    return b.metrics.averageRemaining - a.metrics.averageRemaining;
+  }
+  if (sort === "課程名稱") return a.course.name.localeCompare(b.course.name, "zh-Hant");
+  return (
+    b.metrics.overdue - a.metrics.overdue
+    || b.metrics.dueToday - a.metrics.dueToday
+    || b.metrics.dueTomorrow - a.metrics.dueTomorrow
+    || b.metrics.dueSoon - a.metrics.dueSoon
+    || b.metrics.highPriority - a.metrics.highPriority
+    || b.metrics.assignments.length - a.metrics.assignments.length
+    || b.metrics.averageRemaining - a.metrics.averageRemaining
+  );
+}
+
+export function selectSortedCourses(sort = state.preferences.courseSort ?? "最需要處理") {
+  const pinned = new Set(state.preferences.pinnedCourseIds ?? []);
+  return state.courses
+    .map((course) => ({ course, metrics: courseMetrics(course.id) }))
+    .sort((a, b) => {
+      const pinDifference = Number(pinned.has(b.course.id)) - Number(pinned.has(a.course.id));
+      if (pinDifference) return pinDifference;
+      const emptyDifference =
+        Number(a.metrics.assignments.length === 0) - Number(b.metrics.assignments.length === 0);
+      if (emptyDifference) return emptyDifference;
+      return compareCourseMetrics(a, b, sort)
+        || a.course.name.localeCompare(b.course.name, "zh-Hant");
+    })
+    .map(({ course, metrics }) => ({ ...course, metrics, pinned: pinned.has(course.id) }));
+}
+
+export function selectCompletedAssignments() {
+  return selectAssignments()
+    .filter((assignment) => assignment.status === "已完成")
+    .sort((a, b) => String(b.completedAt).localeCompare(String(a.completedAt)));
 }
 
 export function updateSetting(key, value) {

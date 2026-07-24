@@ -3,9 +3,10 @@ import { assignmentCard, emptyState, pageHeader } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCoursePicker } from "../modals/course-picker.js";
+import { openRescheduleSheet } from "../modals/reschedule.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { getCourse, getState, updateUi } from "../state.js";
+import { getCourse, getState, selectCompletedAssignments, updateUi } from "../state.js";
 import { getDayDistance } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -17,13 +18,14 @@ function listState() {
 
 export function setAssignmentFilter(filter) {
   updateUi("assignmentList", {
-    filter: ["未開始", "進行中", "已完成"].includes(filter) ? filter : "全部",
+    filter: ["未開始", "進行中"].includes(filter) ? filter : "全部",
     overdueOnly: filter === "已逾期",
   });
 }
 
 function matchesFilters(assignment, state) {
-  if (["未開始", "進行中", "已完成"].includes(state.filter) && assignment.status !== state.filter) {
+  if (assignment.status === "已完成") return false;
+  if (["未開始", "進行中"].includes(state.filter) && assignment.status !== state.filter) {
     return false;
   }
   if (state.overdueOnly && !(getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成")) {
@@ -62,7 +64,7 @@ function filteredAssignments() {
 }
 
 function resultsMarkup(assignments) {
-  const hasAssignments = getState().assignments.length > 0;
+  const hasAssignments = getState().assignments.some((assignment) => assignment.status !== "已完成");
   return assignments.length
     ? raw(html`
         <div class="assignment-grid stack">
@@ -128,12 +130,15 @@ function updateFilterButtons(root) {
   advanced?.classList.toggle("has-active-filter", Boolean(
     state.overdueOnly || state.highPriorityOnly || state.courseId,
   ));
+  const reschedule = qs("[data-action='reschedule-filtered']", root);
+  if (reschedule) reschedule.hidden = !state.overdueOnly;
 }
 
 export function renderAssignments(root) {
   const state = listState();
   const assignments = filteredAssignments();
-  const filters = ["全部", "未開始", "進行中", "已完成"];
+  const filters = ["全部", "未開始", "進行中"];
+  const completedCount = selectCompletedAssignments().length;
   setHTML(
     root,
     html`
@@ -185,11 +190,18 @@ export function renderAssignments(root) {
           <div class="toolbar-row">
             <span class="muted" data-assignment-count>${assignments.length} 份作業</span>
             <span class="toolbar-spacer"></span>
+            <button class="sort-button" type="button" data-action="reschedule-filtered" ${state.overdueOnly ? "" : raw("hidden")}>
+              重新安排
+            </button>
             <button class="sort-button" type="button" data-action="sort-assignments">
               ${state.sort}
               <span aria-hidden="true">⌄</span>
             </button>
           </div>
+          <button class="completed-assignments-entry" type="button" data-action="view-completed">
+            <span>已完成作業</span>
+            <span>${completedCount} 份&nbsp; ›</span>
+          </button>
         </div>
 
         <div data-assignment-results>
@@ -214,10 +226,14 @@ function bindAssignments(root) {
     requestAnimationFrame(() => searchInput.focus({ preventScroll: true }));
   };
   const closeSearch = () => {
+    isComposing = false;
+    searchInput.value = "";
     searchInput.blur();
     searchRow.hidden = true;
+    clearButton.hidden = true;
     searchToggle.setAttribute("aria-expanded", "false");
-    updateUi("assignmentList", { searchOpen: false });
+    updateUi("assignmentList", { searchOpen: false, query: "" });
+    updateAssignmentResults(root);
     searchToggle.focus({ preventScroll: true });
   };
   searchToggle.addEventListener("click", () => {
@@ -260,6 +276,12 @@ function bindAssignments(root) {
     });
   });
   qs("[data-action='advanced-filter']", root).addEventListener("click", () => openAdvancedFilters(root));
+  qs("[data-action='view-completed']", root).addEventListener("click", () =>
+    navigate("/assignments/completed"),
+  );
+  qs("[data-action='reschedule-filtered']", root).addEventListener("click", () =>
+    openRescheduleSheet(() => updateAssignmentResults(root)),
+  );
   qs("[data-action='sort-assignments']", root).addEventListener("click", () => openSortSheet(root));
   bindResultActions(qs("[data-assignment-results]", root), root);
 }

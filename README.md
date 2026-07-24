@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。Phase 1.1／1.2 專注於實體 iPhone Safari 與 standalone PWA 的互動基礎，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
+Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。Phase 1.3 強化快速貼上、作業語意、完成狀態與課程管理，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
 
 ## 啟動方式
 
@@ -38,12 +38,14 @@ http://localhost:4173
 - 首頁 Focus Card、今日任務、逾期提醒與即將到期
 - 今日／明日安排、完成與復原同步
 - 作業搜尋、篩選、排序、列表與完整詳情
+- 已完成作業獨立管理、重新開啟、完成時間與準時狀態
 - 四欄快速新增、全螢幕完整編輯、表單驗證及未儲存離開確認
 - 子任務完成、編輯、刪除、設為下一步與加入今天
 - 交付清單、老師要求、評分重點、資源與備註
 - 課程列表、課程詳情、新增／編輯課程與受保護的刪除流程
-- 快速貼上老師作業、本機繁中 parser 與逐欄確認
-- 稱呼、首頁問候與顯示主題的版本化裝置偏好
+- 四階段快速貼上、本機繁中 Parser pipeline、來源追溯、信心、警告與多作業確認
+- 稱呼、首頁問候、顯示主題、課程排序與置頂的版本化裝置偏好
+- 課程內快速貼上／手動新增，以及所有課程選擇器內直接建立課程
 - 自訂底部抽屜、確認視窗、錯誤提示與空狀態
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
@@ -51,11 +53,11 @@ http://localhost:4173
 
 ## 原型範圍
 
-課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。只有 `displayName`、`greetingEnabled`、`theme` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
+課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。只有 `displayName`、`greetingEnabled`、`theme`、`courseSort`、`pinnedCourseIds` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
 
 以下功能明確屬於第一階段原型：
 
-- 截止時間、一週開始日與自動封存偏好不會跨重新整理保存
+- 截止時間與一週開始日不會跨重新整理保存
 - 匯入／匯出只處理目前的示範資料格式
 - 清除資料只影響目前瀏覽器分頁的記憶體狀態
 - 資源連結使用公開服務首頁作為示範
@@ -86,6 +88,16 @@ tests/                     日期、中央 state 與 parser 測試
 
 ## 下一階段建議
 
-1. 以受信任 HTTPS 在實體 iPhone Safari 與 standalone 完成真機驗收。
+1. 以受信任 HTTPS 在實體 iPhone Safari 與 standalone 完成返回手勢、中文輸入、鍵盤與安全區驗收。
 2. 設計版本化的裝置端工作資料結構，再評估 IndexedDB；不要把全部作業放入 localStorage。
-3. 補強正式資料匯入驗證、備份 migration 與 parser 語料；單機資料穩定後才評估登入與同步。
+3. 以實際老師公告持續補強 Parser regression corpus；單機資料穩定後才評估登入與同步。
+
+## 自動化測試
+
+不需安裝套件，可直接執行：
+
+```bash
+node --test tests/*.test.mjs
+```
+
+Phase 1.3 包含 136 組 Parser 測試，以及日期、偏好、離開 guard 與中央 state 測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。

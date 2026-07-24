@@ -13,15 +13,15 @@ import { openTaskActions } from "../modals/task-actions.js";
 import { navigate } from "../router.js";
 import {
   addToToday,
-  archiveAssignment,
+  completeAssignment,
   deleteAssignment,
   getAssignment,
   getCourse,
+  reopenAssignment,
   removeDeliverable,
   setNextTask,
   toggleDelivery,
   toggleSubtask,
-  updateAssignment,
 } from "../state.js";
 import { formatDateTime, isToday, isTomorrow, remainingLabel } from "../utils/date.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
@@ -40,6 +40,48 @@ function scheduleLabel(task, assignment) {
   if (isToday(task.scheduledDate)) return "已安排在今天";
   if (isTomorrow(task.scheduledDate)) return "已安排在明天";
   return "製作步驟";
+}
+
+function taskRowsMarkup(tasks, assignment) {
+  return raw(html`
+    ${tasks.map((task) => raw(html`
+      <div class="task-row ${task.done ? "is-done" : ""}">
+        ${checkMarkup({
+          checked: task.done,
+          label: task.title,
+          assignmentId: assignment.id,
+          itemId: task.id,
+        })}
+        <div class="task-copy">
+          <strong>${task.title}</strong>
+          <span>${scheduleLabel(task, assignment)}</span>
+        </div>
+        <button class="task-menu-toggle" type="button" data-task-menu="${task.id}" aria-label="開啟 ${task.title} 操作">
+          ${raw(icon("more"))}
+        </button>
+      </div>
+    `))}
+  `);
+}
+
+function deliveryRowsMarkup(items, assignment) {
+  return raw(html`
+    ${items.map((item) => raw(html`
+      <div class="delivery-row ${item.done ? "is-done" : ""}">
+        ${checkMarkup({
+          checked: item.done,
+          label: item.title,
+          assignmentId: assignment.id,
+          itemId: item.id,
+          type: "delivery",
+        })}
+        <div class="task-copy"><strong>${item.title}</strong></div>
+        <button class="task-menu-toggle" type="button" data-delivery-menu="${item.id}" aria-label="開啟 ${item.title} 操作">
+          ${raw(icon("more"))}
+        </button>
+      </div>
+    `))}
+  `);
 }
 
 export function renderAssignmentDetail(root, assignmentId) {
@@ -79,7 +121,7 @@ export function renderAssignmentDetail(root, assignmentId) {
           </div>
           <div class="detail-progress">
             ${progressMarkup(assignment.progress)}
-            <strong>${assignment.progress}%</strong>
+            <strong>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</strong>
           </div>
         </section>
 
@@ -111,25 +153,23 @@ export function renderAssignmentDetail(root, assignmentId) {
           </div>
           ${assignment.subtasks.length
             ? raw(html`
-                <div class="task-list">
-                  ${assignment.subtasks.map((task) => raw(html`
-                    <div class="task-row ${task.done ? "is-done" : ""}">
-                      ${checkMarkup({
-                        checked: task.done,
-                        label: task.title,
-                        assignmentId: assignment.id,
-                        itemId: task.id,
-                      })}
-                      <div class="task-copy">
-                        <strong>${task.title}</strong>
-                        <span>${scheduleLabel(task, assignment)}</span>
+                ${assignment.subtasks.some((task) => !task.done)
+                  ? raw(html`
+                      <div class="task-list">
+                        ${taskRowsMarkup(assignment.subtasks.filter((task) => !task.done), assignment)}
                       </div>
-                      <button class="task-menu-toggle" type="button" data-task-menu="${task.id}" aria-label="開啟 ${task.title} 操作">
-                        ${raw(icon("more"))}
-                      </button>
-                    </div>
-                  `))}
-                </div>
+                    `)
+                  : raw(html`<p class="section-empty">所有製作步驟都已完成。</p>`)}
+                ${assignment.subtasks.some((task) => task.done)
+                  ? raw(html`
+                      <details class="completed-items-disclosure">
+                        <summary>已完成 ${assignment.subtasks.filter((task) => task.done).length} 項</summary>
+                        <div class="task-list">
+                          ${taskRowsMarkup(assignment.subtasks.filter((task) => task.done), assignment)}
+                        </div>
+                      </details>
+                    `)
+                  : ""}
               `)
             : raw(html`<p class="section-empty">尚未建立製作步驟，可從編輯作業加入。</p>`)}
         </section>
@@ -141,23 +181,23 @@ export function renderAssignmentDetail(root, assignmentId) {
           </div>
           ${assignment.deliverables.length
             ? raw(html`
-                <div class="delivery-list">
-                  ${assignment.deliverables.map((item) => raw(html`
-                    <div class="delivery-row ${item.done ? "is-done" : ""}">
-                      ${checkMarkup({
-                        checked: item.done,
-                        label: item.title,
-                        assignmentId: assignment.id,
-                        itemId: item.id,
-                        type: "delivery",
-                      })}
-                      <div class="task-copy"><strong>${item.title}</strong></div>
-                      <button class="task-menu-toggle" type="button" data-delivery-menu="${item.id}" aria-label="開啟 ${item.title} 操作">
-                        ${raw(icon("more"))}
-                      </button>
-                    </div>
-                  `))}
-                </div>
+                ${assignment.deliverables.some((item) => !item.done)
+                  ? raw(html`
+                      <div class="delivery-list">
+                        ${deliveryRowsMarkup(assignment.deliverables.filter((item) => !item.done), assignment)}
+                      </div>
+                    `)
+                  : raw(html`<p class="section-empty">所有交付項目都已備妥。</p>`)}
+                ${assignment.deliverables.some((item) => item.done)
+                  ? raw(html`
+                      <details class="completed-items-disclosure">
+                        <summary>已完成 ${assignment.deliverables.filter((item) => item.done).length} 項</summary>
+                        <div class="delivery-list">
+                          ${deliveryRowsMarkup(assignment.deliverables.filter((item) => item.done), assignment)}
+                        </div>
+                      </details>
+                    `)
+                  : ""}
               `)
             : raw(html`<p class="section-empty">尚未設定交付內容。</p>`)}
         </section>
@@ -235,6 +275,7 @@ function bindDetail(root, assignment, nextStep) {
         rerender();
       },
     });
+    offerAssignmentCompletion(assignment.id, root);
   });
   qs("[data-action='change-next']", root)?.addEventListener("click", () =>
     openNextStepSheet(assignment.id, rerender),
@@ -250,6 +291,7 @@ function bindDetail(root, assignment, nextStep) {
       toggleSubtask(assignment.id, input.dataset.itemId, input.checked);
       rerender();
       showToast(input.checked ? "子任務已完成" : "子任務已恢復");
+      if (input.checked) offerAssignmentCompletion(assignment.id, root);
     });
   });
   root.querySelectorAll("[data-check-type='delivery']").forEach((input) => {
@@ -257,6 +299,7 @@ function bindDetail(root, assignment, nextStep) {
       toggleDelivery(assignment.id, input.dataset.itemId, input.checked);
       rerender();
       showToast(input.checked ? "交付項目已備妥" : "交付項目已恢復");
+      if (input.checked) offerAssignmentCompletion(assignment.id, root);
     });
   });
   root.querySelectorAll("[data-task-menu]").forEach((button) => {
@@ -279,8 +322,9 @@ function openAssignmentMenu(assignmentId) {
     body: html`
       <div class="option-list">
         <button class="option-row" type="button" data-assignment-action="edit">編輯作業</button>
-        <button class="option-row" type="button" data-assignment-action="complete">標示完成</button>
-        <button class="option-row" type="button" data-assignment-action="archive">封存</button>
+        <button class="option-row" type="button" data-assignment-action="${assignment.status === "已完成" ? "reopen" : "complete"}">
+          ${assignment.status === "已完成" ? "重新開啟" : "標記完成"}
+        </button>
         <button class="option-row danger-text" type="button" data-assignment-action="delete">刪除作業</button>
       </div>
     `,
@@ -292,20 +336,55 @@ function openAssignmentMenu(assignmentId) {
         closeSheet(() => navigate(`/assignments/${assignmentId}/edit`));
       } else if (action === "complete") {
         closeSheet(() => {
-          updateAssignment(assignmentId, { status: "已完成" });
-          renderAssignmentDetail(qs("#app"), assignmentId);
-          showToast("作業已標示完成");
+          openConfirm({
+            title: `將「${assignment.title}」標記完成？`,
+            message: "作業會移到已完成作業；製作步驟與交付項目會保留。",
+            confirmLabel: "標記完成",
+            onConfirm: () => {
+              completeAssignment(assignmentId);
+              renderAssignmentDetail(qs("#app"), assignmentId);
+              showToast("作業已移到已完成作業", {
+                actionLabel: "復原",
+                onAction: () => {
+                  reopenAssignment(assignmentId);
+                  renderAssignmentDetail(qs("#app"), assignmentId);
+                },
+              });
+            },
+          });
         });
-      } else if (action === "archive") {
+      } else if (action === "reopen") {
         closeSheet(() => {
-          archiveAssignment(assignmentId);
-          navigate("/assignments", { replace: true });
-          showToast("作業已封存");
+          reopenAssignment(assignmentId);
+          renderAssignmentDetail(qs("#app"), assignmentId);
+          showToast("作業已重新開啟");
         });
       } else if (action === "delete") {
         closeSheet(() => confirmDeleteAssignment(assignment));
       }
     });
+  });
+}
+
+function offerAssignmentCompletion(assignmentId, root) {
+  const assignment = getAssignment(assignmentId);
+  if (!assignment || assignment.status === "已完成" || assignment.actualProgress !== 100) return;
+  openConfirm({
+    title: "所有項目都已完成",
+    message: `要將「${assignment.title}」標記為已完成嗎？`,
+    confirmLabel: "標記完成",
+    cancelLabel: "稍後再說",
+    onConfirm: () => {
+      completeAssignment(assignmentId);
+      renderAssignmentDetail(root, assignmentId);
+      showToast("作業已移到已完成作業", {
+        actionLabel: "復原",
+        onAction: () => {
+          reopenAssignment(assignmentId);
+          renderAssignmentDetail(root, assignmentId);
+        },
+      });
+    },
   });
 }
 

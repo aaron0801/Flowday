@@ -44,7 +44,7 @@
 
 - 問題：名稱、問候與主題需要重整後保留，但本階段禁止 IndexedDB。
 - 候選：全部 localStorage、全部記憶體、只持久化偏好。
-- 最終選擇：`flowday.preferences.v1` 只保存 displayName、greetingEnabled、theme。
+- 最終選擇：`flowday.preferences.v1` 只保存 displayName、greetingEnabled、theme、courseSort、pinnedCourseIds。
 - 理由：範圍小、可版本化，不會讓正式工作資料形成脆弱的 localStorage 結構。
 - 缺點：作業與課程重新整理仍重置。
 - 風險：Safari 私密模式或容量／權限問題會使偏好退回預設值。
@@ -89,3 +89,13 @@
 - 缺點：View 需要維護暫存 review 狀態。
 - 風險：Safari 左側返回手勢與中文鍵盤仍需實體 iPhone 驗收。
 - 未來替換：若改用原生容器，保留相同 draft stage 與 Parser review model。
+
+## ADR-010：完成狀態與進度分離
+
+- 問題：進度 100% 曾自動把作業標記完成，使用者一開始操作後又可能因原始 `status` 欄位仍顯示未開始。
+- 候選：各 View 自行推導、以百分比自動完成、中央 selector 加明確完成 action。
+- 最終選擇：`tasks + deliverables` 等權重計算實際進度；未開始／進行中由中央 selector 推導；只有 `completeAssignment()` 建立 `completedAt` 才是已完成。
+- 理由：排程、下一步、任一完成項目或手動設定都能立即同步；100% 與「整份作業已確認完成」不再混淆。
+- 缺點：需要額外的完成確認與重新開啟 action。
+- 風險：舊匯入資料仍可能包含 `status`／`archived`；目前保留相容欄位但不顯示封存 UI。
+- 未來替換：正式持久化 migration 時移除無效 `archived` 與舊 `status` 欄位，保留 `completedAt`、`manualInProgress` 與 selector 規則。

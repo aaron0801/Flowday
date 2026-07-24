@@ -8,6 +8,7 @@ import { initViewportSupport } from "./utils/viewport.js";
 import { renderAssignmentDetail } from "./views/assignment-detail.js";
 import { renderAssignmentEdit } from "./views/assignment-edit.js";
 import { renderAssignments } from "./views/assignments.js";
+import { renderCompletedAssignments } from "./views/completed-assignments.js";
 import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
 import { renderHome } from "./views/home.js";
@@ -24,6 +25,7 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "quick-paste": () => renderQuickPaste(app),
     "quick-paste-confirm": () => renderQuickPasteConfirm(app),
     assignments: () => renderAssignments(app),
+    "completed-assignments": () => renderCompletedAssignments(app),
     "assignment-detail": () => renderAssignmentDetail(app, route.id),
     "assignment-edit": () => renderAssignmentEdit(app, route.id),
     courses: () => renderCourses(app),
@@ -46,7 +48,7 @@ function updateNavigation(routeName) {
   document.querySelectorAll(".nav-item").forEach((item) => {
     const active =
       item.dataset.route === routeName ||
-      (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit"].includes(routeName)) ||
+      (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit", "completed-assignments"].includes(routeName)) ||
       (item.dataset.route === "courses" && routeName === "course-detail");
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");

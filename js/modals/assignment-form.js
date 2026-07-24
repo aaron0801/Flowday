@@ -1,4 +1,5 @@
 import { showToast } from "../components/feedback.js";
+import { bindDateSettingRows } from "../components/ui.js";
 import { navigate } from "../router.js";
 import { createAssignment, getCourse, getState } from "../state.js";
 import { localDateKey } from "../utils/date.js";
@@ -47,12 +48,14 @@ export function openAssignmentForm({
         <label class="date-setting-row field" data-field="dueDate" for="assignment-date">
           <span>截止日期</span>
           <input id="assignment-date" type="date" name="dueDate" value="${localDateKey()}" aria-label="截止日期" required />
+          <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
           <span class="field-error" data-error="dueDate"></span>
           <span class="date-setting-chevron" aria-hidden="true">›</span>
         </label>
         <label class="date-setting-row field" for="assignment-time">
           <span>截止時間</span>
           <input id="assignment-time" type="time" name="dueTime" value="${preferences.defaultDeadline}" aria-label="截止時間" />
+          <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
           <span class="date-setting-chevron" aria-hidden="true">›</span>
         </label>
       </div>
@@ -86,6 +89,7 @@ export function openAssignmentForm({
     onRequestClose: requestClose,
   });
   const form = qs("#assignment-form", sheet);
+  bindDateSettingRows(form);
   const submit = qs("[data-form-submit]", sheet.parentElement);
 
   form.addEventListener("input", (event) => {

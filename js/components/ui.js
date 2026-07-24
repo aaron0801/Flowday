@@ -1,6 +1,6 @@
 import { icon } from "./icons.js";
-import { html, raw } from "../utils/dom.js";
-import { dueLabel, getDayDistance } from "../utils/date.js";
+import { html, qsa, raw } from "../utils/dom.js";
+import { dueLabel, formatLocalDate, getDayDistance, parseLocalDate } from "../utils/date.js";
 
 export const courseColors = {
   blue: "var(--course-blue)",
@@ -27,11 +27,13 @@ export function statusClass(assignment) {
 
 export function statusLabel(assignment) {
   const overdue = getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成";
-  return overdue ? "已逾期" : assignment.status;
+  return overdue ? `${assignment.status} · 已逾期` : assignment.status;
 }
 
 export function progressMarkup(progress) {
-  return raw(html`<div class="progress" aria-label="完成進度 ${progress}%"><span style="--progress: ${progress}%"></span></div>`);
+  const value = Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0;
+  const label = Number.isFinite(progress) ? `完成進度 ${value}%` : "完成進度未設定";
+  return raw(html`<div class="progress" aria-label="${label}"><span style="--progress: ${value}%"></span></div>`);
 }
 
 export function assignmentCard(assignment, course) {
@@ -49,7 +51,7 @@ export function assignmentCard(assignment, course) {
       </div>
       <div class="assignment-card-progress">
         ${progressMarkup(assignment.progress)}
-        <span>${assignment.progress}%</span>
+        <span>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</span>
       </div>
       <div class="assignment-card-meta">
         <span class="${statusClass(assignment) === "is-overdue" ? "danger-text" : ""}">${dueLabel(assignment.dueAt, assignment.status)}</span>
@@ -96,6 +98,29 @@ export function pageHeader({ eyebrow = "", title, action = "", secondaryAction =
       </div>
     </header>
   `);
+}
+
+function dateSettingValue(input) {
+  if (!input.value) return "未設定";
+  if (input.type === "time") return input.value;
+  const date = parseLocalDate(input.value);
+  const includeYear = date.getFullYear() !== new Date().getFullYear();
+  return formatLocalDate(input.value, includeYear ? { year: "numeric" } : {});
+}
+
+export function bindDateSettingRows(root) {
+  qsa(".date-setting-row", root).forEach((row) => {
+    const input = row.querySelector('input[type="date"], input[type="time"]');
+    const value = row.querySelector("[data-date-setting-value]");
+    if (!input || !value) return;
+    const sync = () => {
+      value.textContent = dateSettingValue(input);
+      value.classList.toggle("is-empty", !input.value);
+    };
+    input.addEventListener("input", sync);
+    input.addEventListener("change", sync);
+    sync();
+  });
 }
 
 export function checkMarkup({ checked, label, assignmentId, itemId, type = "subtask" }) {

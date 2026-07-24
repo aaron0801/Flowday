@@ -25,12 +25,14 @@ test("名稱會整理空白並限制 20 字", () => {
   assert.equal(result.displayName.startsWith("Aaron 名"), true);
 });
 
-test("只持久化名稱、問候與主題", () => {
+test("只持久化裝置偏好，不持久化作業資料", () => {
   globalThis.window = { localStorage: memoryStorage() };
   savePreferences({
     displayName: "小海",
     greetingEnabled: false,
     theme: "light",
+    courseSort: "最近到期",
+    pinnedCourseIds: ["course-a", "course-a"],
     assignments: [{ id: "不得儲存" }],
   });
   const stored = JSON.parse(window.localStorage.getItem(preferencesStorageKey));
@@ -38,17 +40,27 @@ test("只持久化名稱、問候與主題", () => {
     displayName: "小海",
     greetingEnabled: false,
     theme: "light",
+    courseSort: "最近到期",
+    pinnedCourseIds: ["course-a"],
   });
   delete globalThis.window;
 });
 
 test("重新載入偏好可取得相同值", () => {
   globalThis.window = { localStorage: memoryStorage() };
-  savePreferences({ displayName: "Aaron", greetingEnabled: true, theme: "auto" });
+  savePreferences({
+    displayName: "Aaron",
+    greetingEnabled: true,
+    theme: "auto",
+    courseSort: "最需要處理",
+    pinnedCourseIds: [],
+  });
   assert.deepEqual(loadPreferences(), {
     displayName: "Aaron",
     greetingEnabled: true,
     theme: "auto",
+    courseSort: "最需要處理",
+    pinnedCourseIds: [],
   });
   delete globalThis.window;
 });

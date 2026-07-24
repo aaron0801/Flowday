@@ -2,6 +2,7 @@ const routes = [
   { name: "quick-paste-confirm", pattern: /^#\/quick-paste\/confirm$/ },
   { name: "quick-paste", pattern: /^#\/quick-paste$/ },
   { name: "assignment-edit", pattern: /^#\/assignments\/([^/]+)\/edit$/ },
+  { name: "completed-assignments", pattern: /^#\/assignments\/completed$/ },
   { name: "assignment-detail", pattern: /^#\/assignments\/([^/]+)$/ },
   { name: "course-detail", pattern: /^#\/courses\/([^/]+)$/ },
   { name: "assignments", pattern: /^#\/assignments$/ },
@@ -196,6 +197,7 @@ export function fallbackRoute(routeName = currentRoute().name) {
     return assignmentId ? `/assignments/${assignmentId}` : "/assignments";
   }
   if (routeName === "assignment-detail") return "/assignments";
+  if (routeName === "completed-assignments") return "/assignments";
   if (routeName === "course-detail") return "/courses";
   return "/";
 }

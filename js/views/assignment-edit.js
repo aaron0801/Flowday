@@ -1,5 +1,5 @@
 import { showToast } from "../components/feedback.js";
-import { courseStyle } from "../components/ui.js";
+import { bindDateSettingRows, courseStyle } from "../components/ui.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { openConfirm } from "../modals/sheet.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
@@ -131,12 +131,14 @@ export function renderAssignmentEdit(root, assignmentId) {
                 <label class="date-setting-row field" data-field="dueDate" for="edit-assignment-date">
                   <span>截止日期</span>
                   <input id="edit-assignment-date" type="date" name="dueDate" value="${due.date}" aria-label="截止日期" required />
+                  <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
                   <span class="field-error" data-error="dueDate"></span>
                   <span class="date-setting-chevron" aria-hidden="true">›</span>
                 </label>
                 <label class="date-setting-row field" for="edit-assignment-time">
                   <span>截止時間</span>
                   <input id="edit-assignment-time" type="time" name="dueTime" value="${due.time}" aria-label="截止時間" />
+                  <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
                   <span class="date-setting-chevron" aria-hidden="true">›</span>
                 </label>
               </div>
@@ -255,6 +257,7 @@ export function renderAssignmentEdit(root, assignmentId) {
   );
 
   const form = qs("#assignment-edit-form", root);
+  bindDateSettingRows(form);
   const saveButton = qs("[data-editor-save]", root);
   const cleanup = () => {
     setNavigationGuard(null);

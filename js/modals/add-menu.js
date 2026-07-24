@@ -1,4 +1,5 @@
 import { navigate } from "../router.js";
+import { updateUi } from "../state.js";
 import { closeSheet, openSheet } from "./sheet.js";
 import { openAssignmentForm } from "./assignment-form.js";
 import { openCourseForm } from "./course-form.js";
@@ -26,7 +27,17 @@ export function openAddMenu({ onCourseSaved = null } = {}) {
   });
 
   sheet.querySelector("[data-add-kind='paste']").addEventListener("click", () => {
-    closeSheet(() => navigate("/quick-paste"));
+    const returnTo = window.location.hash.replace(/^#/, "") || "/";
+    closeSheet(() => {
+      updateUi("quickPaste", {
+        sourceText: "",
+        parsed: null,
+        stage: "input",
+        returnTo,
+        preselectedCourseId: "",
+      });
+      navigate("/quick-paste");
+    });
   });
   sheet.querySelector("[data-add-kind='assignment']").addEventListener("click", () => {
     closeSheet(() => openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }));

@@ -200,4 +200,6 @@ export const initialSettings = {
   defaultDeadline: "23:59",
   weekStart: "monday",
   autoArchive: false,
+  courseSort: "最需要處理",
+  pinnedCourseIds: [],
 };

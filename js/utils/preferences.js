@@ -1,5 +1,13 @@
 const STORAGE_KEY = "flowday.preferences.v1";
 const THEMES = new Set(["auto", "light", "dark"]);
+const COURSE_SORTS = new Set([
+  "最需要處理",
+  "最近到期",
+  "未完成最多",
+  "高優先度最多",
+  "進度最落後",
+  "課程名稱",
+]);
 
 function normalizeName(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 20);
@@ -10,6 +18,10 @@ export function normalizePreferences(value = {}) {
     displayName: normalizeName(value.displayName),
     greetingEnabled: value.greetingEnabled !== false,
     theme: THEMES.has(value.theme) ? value.theme : "auto",
+    courseSort: COURSE_SORTS.has(value.courseSort) ? value.courseSort : "最需要處理",
+    pinnedCourseIds: Array.isArray(value.pinnedCourseIds)
+      ? [...new Set(value.pinnedCourseIds.filter((id) => typeof id === "string"))].slice(0, 50)
+      : [],
   };
 }
 
