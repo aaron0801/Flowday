@@ -12,6 +12,7 @@ import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
 import { renderHome } from "./views/home.js";
 import { renderNotFound } from "./views/not-found.js";
+import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.js";
 import { renderSettings } from "./views/settings.js";
 
 const app = qs("#app");
@@ -20,6 +21,8 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   setNavigationGuard(null);
   const renderers = {
     home: () => renderHome(app),
+    "quick-paste": () => renderQuickPaste(app),
+    "quick-paste-confirm": () => renderQuickPasteConfirm(app),
     assignments: () => renderAssignments(app),
     "assignment-detail": () => renderAssignmentDetail(app, route.id),
     "assignment-edit": () => renderAssignmentEdit(app, route.id),
@@ -30,7 +33,10 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   };
 
   (renderers[route.name] ?? renderers["not-found"])();
-  document.body.classList.toggle("is-fullscreen-route", route.name === "assignment-edit");
+  document.body.classList.toggle(
+    "is-fullscreen-route",
+    ["assignment-edit", "quick-paste", "quick-paste-confirm"].includes(route.name),
+  );
   hydrateIcons(app);
   updateNavigation(route.name);
   requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "auto" }));

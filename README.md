@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心的大學生工作管理 PWA。第一階段專注於手機操作、資訊層級、真實假資料與前端互動，不包含登入、Firebase、AI、推播或後端。
+Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。Phase 1.1／1.2 專注於實體 iPhone Safari 與 standalone PWA 的互動基礎，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
 
 ## 啟動方式
 
@@ -18,32 +18,49 @@ http://localhost:4173
 
 請勿直接雙擊 `index.html`，因為瀏覽器會限制 ES Modules 與 Service Worker。
 
+## iPhone、HTTP 與 HTTPS
+
+- `http://localhost:4173`：localhost 視為可信任來源，可在同一台電腦測 Service Worker 與離線 App Shell。
+- `http://192.168.x.x:4173`：可從區網 iPhone Safari 檢查 UI，但不是 secure context，不能作為完整加入主畫面與 Service Worker 驗收。
+- iPhone standalone PWA：必須使用 iPhone 信任的 HTTPS 憑證；Flowday 在區網 HTTP 會明確顯示「加入主畫面完整測試需要 HTTPS。」
+
+後續 HTTPS Preview 可使用已信任的本機開發憑證：
+
+1. 以區網主機名稱或固定 IP 建立憑證，並讓 iPhone 信任簽發該憑證的開發 CA。
+2. 以任何已核准、可提供該憑證的本機靜態伺服器指向本專案資料夾。
+3. 用 `https://你的區網主機:連接埠` 開啟，確認鎖頭與憑證有效後再加入主畫面。
+4. 分別在 Safari 與主畫面 standalone 啟動，驗證安全區、背景返回、離線與啟動路徑。
+
+本專案不內建憑證、不修改系統信任設定，也不會自行部署或開啟外部 tunnel。
+
 ## 已完成
 
 - 首頁 Focus Card、今日任務、逾期提醒與即將到期
-- 今日任務完成動畫及三秒復原
+- 今日／明日安排、完成與復原同步
 - 作業搜尋、篩選、排序、列表與完整詳情
-- 作業新增、編輯、表單驗證及未儲存離開確認
+- 四欄快速新增、全螢幕完整編輯、表單驗證及未儲存離開確認
 - 子任務完成、編輯、刪除、設為下一步與加入今天
 - 交付清單、老師要求、評分重點、資源與備註
-- 課程列表、課程詳情與新增課程
-- 顯示模式、偏好、示範資料匯入／匯出／清除
+- 課程列表、課程詳情、新增／編輯課程與受保護的刪除流程
+- 快速貼上老師作業、本機繁中 parser 與逐欄確認
+- 稱呼、首頁問候與顯示主題的版本化裝置偏好
 - 自訂底部抽屜、確認視窗、錯誤提示與空狀態
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
-- Manifest、Service Worker、App Shell 快取與離線頁
+- 192px／512px／Apple Touch Icon、Manifest、Service Worker、App Shell 與離線頁
 
 ## 原型範圍
 
-資料目前保存在記憶體中，重新整理頁面後會回到預設示範資料。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的版本遷移與持久化資料架構。
+課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。只有 `displayName`、`greetingEnabled`、`theme` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
 
 以下功能明確屬於第一階段原型：
 
-- 顯示與偏好設定不會跨重新整理保存
+- 截止時間、一週開始日與自動封存偏好不會跨重新整理保存
 - 匯入／匯出只處理目前的示範資料格式
 - 清除資料只影響目前瀏覽器分頁的記憶體狀態
 - 資源連結使用公開服務首頁作為示範
-- PWA 圖示目前使用 SVG；正式發布前應補齊 192px、512px 與 Apple Touch Icon PNG
+- 規則式 parser 無法可靠理解錯字、隱喻或未提供課表的「上課前」，會要求人工確認
+- 實體 iPhone Safari／standalone 最終驗收仍需由真機完成
 
 ## 專案結構
 
@@ -62,10 +79,13 @@ js/components/             共用視覺與提示元件
 js/views/                  各主要頁面
 js/modals/                 表單、確認與底部抽屜
 js/utils/                  安全 HTML、日期與主題工具
+js/parser/                 不操作 UI 或 state 的本機繁中解析器
+docs/                      開源研究與架構決策
+tests/                     日期、中央 state 與 parser 測試
 ```
 
 ## 下一階段建議
 
-1. 設計版本化的裝置端資料結構，再加入 IndexedDB 或受控的 localStorage 持久化。
-2. 加入正式資料匯入驗證、備份版本遷移與錯誤復原。
-3. 在確認單機資料模型穩定後，再評估登入、跨裝置同步與 Firebase 路徑。
+1. 以受信任 HTTPS 在實體 iPhone Safari 與 standalone 完成真機驗收。
+2. 設計版本化的裝置端工作資料結構，再評估 IndexedDB；不要把全部作業放入 localStorage。
+3. 補強正式資料匯入驗證、備份 migration 與 parser 語料；單機資料穩定後才評估登入與同步。

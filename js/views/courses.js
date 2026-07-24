@@ -1,5 +1,6 @@
 import { icon } from "../components/icons.js";
 import { courseStyle, emptyState, pageHeader } from "../components/ui.js";
+import { openAddMenu } from "../modals/add-menu.js";
 import { openCourseForm } from "../modals/course-form.js";
 import { navigate } from "../router.js";
 import { getState } from "../state.js";
@@ -15,7 +16,7 @@ export function renderCourses(root) {
         ${pageHeader({
           title: "課程",
           action: raw(html`
-            <button class="icon-button primary" type="button" data-action="add-course" aria-label="新增課程">
+            <button class="icon-button primary" type="button" data-action="add-menu" aria-label="新增內容">
               ${raw(icon("plus"))}
             </button>
           `),
@@ -70,6 +71,9 @@ export function renderCourses(root) {
 }
 
 function bindCourses(root) {
+  qs("[data-action='add-menu']", root)?.addEventListener("click", () =>
+    openAddMenu({ onCourseSaved: () => renderCourses(root) }),
+  );
   qs("[data-action='add-course']", root)?.addEventListener("click", () =>
     openCourseForm({ onSaved: () => renderCourses(root) }),
   );

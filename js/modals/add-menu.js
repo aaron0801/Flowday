@@ -1,0 +1,37 @@
+import { navigate } from "../router.js";
+import { closeSheet, openSheet } from "./sheet.js";
+import { openAssignmentForm } from "./assignment-form.js";
+import { openCourseForm } from "./course-form.js";
+
+export function openAddMenu({ onCourseSaved = null } = {}) {
+  const sheet = openSheet({
+    title: "新增內容",
+    initialFocus: "title",
+    body: `
+      <div class="add-menu-list">
+        <button class="add-menu-row" type="button" data-add-kind="paste">
+          <strong>快速貼上作業</strong>
+          <span>貼上老師公告，再逐欄確認</span>
+        </button>
+        <button class="add-menu-row" type="button" data-add-kind="assignment">
+          <strong>手動新增作業</strong>
+          <span>只填名稱、課程與截止時間</span>
+        </button>
+        <button class="add-menu-row" type="button" data-add-kind="course">
+          <strong>新增課程</strong>
+          <span>建立新的課程分類</span>
+        </button>
+      </div>
+    `,
+  });
+
+  sheet.querySelector("[data-add-kind='paste']").addEventListener("click", () => {
+    closeSheet(() => navigate("/quick-paste"));
+  });
+  sheet.querySelector("[data-add-kind='assignment']").addEventListener("click", () => {
+    closeSheet(() => openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }));
+  });
+  sheet.querySelector("[data-add-kind='course']").addEventListener("click", () => {
+    closeSheet(() => openCourseForm({ onSaved: onCourseSaved }));
+  });
+}

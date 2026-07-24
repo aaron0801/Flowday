@@ -7,10 +7,10 @@ import {
   emptyState,
   progressMarkup,
 } from "../components/ui.js";
-import { openAssignmentForm } from "../modals/assignment-form.js";
+import { openAddMenu } from "../modals/add-menu.js";
 import { openRescheduleSheet } from "../modals/reschedule.js";
 import { navigate } from "../router.js";
-import { getCourse, getState, selectTasksForDate, toggleSubtask } from "../state.js";
+import { getCourse, getState, selectTasksForDate, toggleSubtask, updateUi } from "../state.js";
 import {
   dueLabel,
   getDayDistance,
@@ -80,7 +80,11 @@ function todayTasks() {
   return selectTasksForDate(todayKey());
 }
 
-function renderScheduledTasks(tasks, emptyTitle = "今天沒有安排任務") {
+function renderScheduledTasks(
+  tasks,
+  emptyTitle = "今天沒有安排任務",
+  { completedControl = false, showCompleted = false } = {},
+) {
   if (!tasks.length) {
     return emptyState({
       title: emptyTitle,
@@ -90,25 +94,41 @@ function renderScheduledTasks(tasks, emptyTitle = "今天沒有安排任務") {
     });
   }
 
-  const sorted = [...tasks].sort((a, b) => Number(a.done) - Number(b.done));
+  const pending = tasks.filter((task) => !task.done);
+  const completed = tasks.filter((task) => task.done);
+  const visible = completedControl && !showCompleted ? pending : [...pending, ...completed];
   return raw(html`
-    <div class="today-list">
-      ${sorted.map((task) => raw(html`
-        <div class="today-task ${task.done ? "is-done" : ""}" data-today-row="${task.id}">
-          ${checkMarkup({
-            checked: task.done,
-            label: task.title,
-            assignmentId: task.assignmentId,
-            itemId: task.id,
-            type: "today",
-          })}
-          <div class="task-copy">
-            <strong>${task.title}</strong>
-            <span>${task.assignmentTitle}</span>
+    ${completedControl && !pending.length
+      ? raw(html`<div class="today-complete-message">今天的任務已完成</div>`)
+      : ""}
+    ${visible.length
+      ? raw(html`
+          <div class="today-list">
+            ${visible.map((task) => raw(html`
+              <div class="today-task ${task.done ? "is-done" : ""}" data-today-row="${task.id}">
+                ${checkMarkup({
+                  checked: task.done,
+                  label: task.title,
+                  assignmentId: task.assignmentId,
+                  itemId: task.id,
+                  type: "today",
+                })}
+                <div class="task-copy">
+                  <strong>${task.title}</strong>
+                  <span>${task.assignmentTitle}</span>
+                </div>
+              </div>
+            `))}
           </div>
-        </div>
-      `))}
-    </div>
+        `)
+      : ""}
+    ${completedControl && completed.length
+      ? raw(html`
+          <button class="completed-toggle" type="button" data-action="toggle-completed">
+            ${showCompleted ? "收合已完成" : `查看已完成（${completed.length}）`}
+          </button>
+        `)
+      : ""}
   `);
 }
 
@@ -144,7 +164,7 @@ function renderUpcoming(assignments) {
 }
 
 export function renderHome(root) {
-  const { assignments } = getState();
+  const { assignments, preferences, ui } = getState();
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
   const focus = [...active].sort(focusSort)[0];
   const overdue = active.filter((assignment) => getDayDistance(assignment.dueAt) < 0);
@@ -158,9 +178,13 @@ export function renderHome(root) {
         <header class="page-header home-greeting">
           <div>
             <p class="date">${todayHeading()}</p>
-            <h1>${greeting()}，小海</h1>
+            <h1>
+              ${preferences.greetingEnabled
+                ? `${greeting()}${preferences.displayName ? `，${preferences.displayName}` : ""}`
+                : "今天"}
+            </h1>
           </div>
-          <button class="icon-button primary" type="button" data-action="add-assignment" aria-label="新增作業">
+          <button class="icon-button primary" type="button" data-action="add-assignment" aria-label="新增內容">
             ${raw(icon("plus"))}
           </button>
         </header>
@@ -179,7 +203,10 @@ export function renderHome(root) {
             <h2>今天</h2>
             <span class="section-count">${today.filter((task) => !task.done).length} 項待完成</span>
           </div>
-          ${renderScheduledTasks(today)}
+          ${renderScheduledTasks(today, "今天沒有安排任務", {
+            completedControl: true,
+            showCompleted: ui.home?.showCompleted,
+          })}
         </section>
 
         ${tomorrow.length
@@ -222,9 +249,7 @@ export function renderHome(root) {
 }
 
 function bindHome(root) {
-  qs("[data-action='add-assignment']", root)?.addEventListener("click", () =>
-    openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }),
-  );
+  qs("[data-action='add-assignment']", root)?.addEventListener("click", () => openAddMenu());
   qs("[data-action='view-overdue']", root)?.addEventListener("click", () => {
     setAssignmentFilter("已逾期");
     navigate("/assignments");
@@ -235,8 +260,12 @@ function bindHome(root) {
   qs("[data-action='scroll-upcoming']", root)?.addEventListener("click", () =>
     qs("#upcoming-section", root)?.scrollIntoView({ behavior: "smooth" }),
   );
+  qs("[data-action='toggle-completed']", root)?.addEventListener("click", () => {
+    updateUi("home", { showCompleted: !getState().ui.home?.showCompleted });
+    renderHome(root);
+  });
 
-  root.querySelectorAll("[data-assignment-id]").forEach((card) => {
+  root.querySelectorAll("[role='link'][data-assignment-id]").forEach((card) => {
     const open = () => navigate(`/assignments/${card.dataset.assignmentId}`);
     card.addEventListener("click", open);
     card.addEventListener("keydown", (event) => {

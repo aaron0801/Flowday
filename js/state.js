@@ -1,6 +1,7 @@
 import { initialAssignments, initialCourses, initialSettings } from "./mock-data.js";
 import { combineDateTime, localDateKey, todayKey } from "./utils/date.js";
 import { uid } from "./utils/dom.js";
+import { loadPreferences, savePreferences } from "./utils/preferences.js";
 
 const clone = (value) => structuredClone(value);
 const listeners = new Set();
@@ -25,6 +26,13 @@ function normalizeAssignmentData(courses, assignments, preferences = initialSett
         highPriorityOnly: false,
         sort: "最快到期",
         searchOpen: false,
+      },
+      quickPaste: {
+        sourceText: "",
+        parsed: null,
+      },
+      home: {
+        showCompleted: false,
       },
     },
   };
@@ -79,7 +87,10 @@ function normalizeAssignmentData(courses, assignments, preferences = initialSett
   return normalized;
 }
 
-const initialSnapshot = normalizeAssignmentData(initialCourses, initialAssignments, initialSettings);
+const initialSnapshot = normalizeAssignmentData(initialCourses, initialAssignments, {
+  ...initialSettings,
+  ...loadPreferences(),
+});
 let state = clone(initialSnapshot);
 
 function emit(action = "change") {
@@ -431,6 +442,7 @@ export const saveCourse = createCourse;
 
 export function updatePreferences(updates) {
   state.preferences = { ...state.preferences, ...updates };
+  Object.assign(state.preferences, savePreferences(state.preferences));
   emit("updatePreferences");
   return clone(state.preferences);
 }

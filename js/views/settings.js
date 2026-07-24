@@ -7,6 +7,7 @@ import {
   getState,
   importSnapshot,
   restoreDemoData,
+  updatePreferences,
   updateSetting,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
@@ -20,6 +21,29 @@ export function renderSettings(root) {
     html`
       <div class="page settings-page">
         ${pageHeader({ title: "設定" })}
+
+        <section class="page-section">
+          <div class="section-heading"><h2>個人化</h2></div>
+          <div class="settings-group">
+            <button class="settings-action settings-value-action" type="button" data-action="edit-display-name">
+              <span>稱呼</span>
+              <span class="muted">${settings.displayName || "未設定"}</span>
+            </button>
+            <div class="settings-row">
+              <span>首頁問候</span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  data-setting="greetingEnabled"
+                  ${settings.greetingEnabled ? raw("checked") : ""}
+                  aria-label="首頁問候"
+                />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <p class="prototype-note">稱呼、首頁問候與主題會保留在這台裝置。</p>
+        </section>
 
         <section class="page-section">
           <div class="section-heading"><h2>顯示</h2></div>
@@ -49,11 +73,17 @@ export function renderSettings(root) {
               <input id="default-deadline" type="time" value="${settings.defaultDeadline}" data-setting="defaultDeadline" />
             </div>
             <div class="settings-row">
-              <label for="week-start">一週開始日</label>
-              <select id="week-start" data-setting="weekStart">
-                <option value="monday" ${settings.weekStart === "monday" ? raw("selected") : ""}>星期一</option>
-                <option value="sunday" ${settings.weekStart === "sunday" ? raw("selected") : ""}>星期日</option>
-              </select>
+              <span>一週開始日</span>
+              <div class="segmented compact-segmented" role="radiogroup" aria-label="一週開始日">
+                <label>
+                  <input type="radio" name="weekStart" value="monday" data-setting="weekStart" ${settings.weekStart === "monday" ? raw("checked") : ""} />
+                  一
+                </label>
+                <label>
+                  <input type="radio" name="weekStart" value="sunday" data-setting="weekStart" ${settings.weekStart === "sunday" ? raw("checked") : ""} />
+                  日
+                </label>
+              </div>
             </div>
             <div class="settings-row">
               <span>完成作業自動封存</span>
@@ -63,7 +93,7 @@ export function renderSettings(root) {
               </label>
             </div>
           </div>
-          <p class="prototype-note">偏好設定目前只保留在本次開啟期間。</p>
+          <p class="prototype-note">截止時間、一週開始日與自動封存仍只保留在本次開啟期間。</p>
         </section>
 
         <section class="page-section">
@@ -89,8 +119,8 @@ export function renderSettings(root) {
         <section class="page-section">
           <div class="section-heading"><h2>關於</h2></div>
           <div class="settings-group">
-            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.0</span></div>
-            <div class="settings-row"><span>資料保存</span><span class="muted">本次開啟期間</span></div>
+            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.2</span></div>
+            <div class="settings-row"><span>作業資料</span><span class="muted">本次開啟期間</span></div>
             <button class="settings-action" type="button" data-action="privacy">隱私說明</button>
           </div>
         </section>
@@ -108,6 +138,7 @@ function bindSettings(root) {
       showToast("顯示模式已更新");
     });
   });
+  qs("[data-action='edit-display-name']", root)?.addEventListener("click", () => openDisplayName(root));
   root.querySelectorAll("[data-setting]").forEach((input) => {
     if (input.name === "theme") return;
     input.addEventListener("change", () => {
@@ -179,7 +210,7 @@ function openPrivacy() {
         </div>
         <div>
           <h3>資料範圍</h3>
-          <p>課程、作業與偏好只保留在瀏覽器目前的記憶體中；重新載入後會回到示範資料。</p>
+          <p>課程與作業只保留在目前記憶體；稱呼、首頁問候與主題會以版本化偏好儲存在這台裝置。</p>
         </div>
         <div>
           <h3>外部連結</h3>
@@ -190,4 +221,31 @@ function openPrivacy() {
     footer: html`<button class="button primary full" type="button" data-privacy-close>知道了</button>`,
   });
   qs("[data-privacy-close]", sheet.parentElement).addEventListener("click", () => closeSheet());
+}
+
+function openDisplayName(root) {
+  const current = getState().preferences.displayName;
+  const sheet = openSheet({
+    title: "編輯稱呼",
+    body: html`
+      <div class="field">
+        <label for="display-name">你希望 Flowday 怎麼稱呼你？</label>
+        <input id="display-name" value="${current}" maxlength="20" autocomplete="name" autofocus />
+        <span class="muted">最多 20 個字；留空時只顯示問候文字。</span>
+      </div>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-name-cancel>取消</button>
+      <button class="button primary" type="button" data-name-save>儲存</button>
+    `,
+  });
+  const input = qs("#display-name", sheet);
+  qs("[data-name-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
+  qs("[data-name-save]", sheet.parentElement).addEventListener("click", () => {
+    updatePreferences({ displayName: input.value });
+    closeSheet(() => {
+      renderSettings(root);
+      showToast("稱呼已更新");
+    });
+  });
 }

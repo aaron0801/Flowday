@@ -1,5 +1,6 @@
 import { icon } from "../components/icons.js";
 import { assignmentCard, emptyState, pageHeader } from "../components/ui.js";
+import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
@@ -145,7 +146,7 @@ export function renderAssignments(root) {
             </button>
           `),
           action: raw(html`
-            <button class="icon-button primary" type="button" data-action="add-assignment" aria-label="新增作業">
+            <button class="icon-button primary" type="button" data-action="add-assignment" aria-label="新增內容">
               ${raw(icon("plus"))}
             </button>
           `),
@@ -250,9 +251,7 @@ function bindAssignments(root) {
     if (!isComposing && !event.isComposing) updateAssignmentResults(root);
   });
 
-  qs("[data-action='add-assignment']", root).addEventListener("click", () =>
-    openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }),
-  );
+  qs("[data-action='add-assignment']", root).addEventListener("click", () => openAddMenu());
   root.querySelectorAll("[data-filter]").forEach((button) => {
     button.addEventListener("click", () => {
       updateUi("assignmentList", { filter: button.dataset.filter });

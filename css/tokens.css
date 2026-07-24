@@ -5,6 +5,7 @@
   --color-surface: #ffffff;
   --color-surface-secondary: #f9f9fb;
   --color-surface-raised: #ffffff;
+  --color-floating: #ffffff;
   --color-text: #1d1d1f;
   --color-text-secondary: #6e6e73;
   --color-text-tertiary: #8e8e93;
@@ -53,7 +54,7 @@
   --radius-label: 0.5rem;
   --radius-input: 0.75rem;
   --radius-button: 0.75rem;
-  --radius-card: 1rem;
+  --radius-card: 0.875rem;
   --radius-sheet: 1.5rem;
   --touch-target: 2.75rem;
   --page-max: 46rem;

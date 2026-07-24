@@ -474,7 +474,7 @@
   overflow: hidden;
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--color-surface);
+  background: var(--color-floating);
   box-shadow: var(--shadow-float);
   animation: sheet-in 230ms var(--ease-standard);
 }
@@ -512,7 +512,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
   border-top: 1px solid var(--color-divider);
-  background: var(--color-surface);
+  background: var(--color-floating);
 }
 
 .sheet-footer .button {

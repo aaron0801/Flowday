@@ -1,4 +1,6 @@
 const routes = [
+  { name: "quick-paste-confirm", pattern: /^#\/quick-paste\/confirm$/ },
+  { name: "quick-paste", pattern: /^#\/quick-paste$/ },
   { name: "assignment-edit", pattern: /^#\/assignments\/([^/]+)\/edit$/ },
   { name: "assignment-detail", pattern: /^#\/assignments\/([^/]+)$/ },
   { name: "course-detail", pattern: /^#\/courses\/([^/]+)$/ },
@@ -178,6 +180,8 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
 }
 
 export function fallbackRoute(routeName = currentRoute().name) {
+  if (routeName === "quick-paste-confirm") return "/quick-paste";
+  if (routeName === "quick-paste") return "/";
   if (routeName === "assignment-edit") return "/assignments";
   if (routeName === "assignment-detail") return "/assignments";
   if (routeName === "course-detail") return "/courses";

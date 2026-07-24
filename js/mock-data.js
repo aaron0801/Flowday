@@ -195,6 +195,8 @@ export const initialAssignments = [
 
 export const initialSettings = {
   theme: "auto",
+  displayName: "小海",
+  greetingEnabled: true,
   defaultDeadline: "23:59",
   weekStart: "monday",
   autoArchive: false,

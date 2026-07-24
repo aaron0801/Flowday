@@ -1,10 +1,13 @@
-const CACHE_NAME = "flowday-shell-v6";
+const CACHE_NAME = "flowday-shell-v7";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./offline.html",
   "./manifest.webmanifest",
   "./icons/flowday-icon.svg",
+  "./icons/flowday-icon-192.png",
+  "./icons/flowday-icon-512.png",
+  "./icons/apple-touch-icon.png",
   "./css/tokens.css",
   "./css/reset.css",
   "./css/base.css",
@@ -21,6 +24,7 @@ const APP_SHELL = [
   "./js/utils/date.js",
   "./js/utils/theme.js",
   "./js/utils/viewport.js",
+  "./js/utils/preferences.js",
   "./js/components/icons.js",
   "./js/components/ui.js",
   "./js/components/feedback.js",
@@ -32,6 +36,9 @@ const APP_SHELL = [
   "./js/views/course-detail.js",
   "./js/views/settings.js",
   "./js/views/not-found.js",
+  "./js/views/quick-paste.js",
+  "./js/parser/assignment-parser.js",
+  "./js/modals/add-menu.js",
   "./js/modals/sheet.js",
   "./js/modals/assignment-form.js",
   "./js/modals/course-form.js",
