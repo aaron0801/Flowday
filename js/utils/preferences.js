@@ -12,6 +12,7 @@ const COURSE_SORTS = new Set([
 ]);
 const ASSIGNMENT_SORTS = new Set(["最快到期", "最近建立", "優先度", "完成進度"]);
 const VIEW_MODES = new Set(["detailed", "compact"]);
+const DIAGNOSTIC_RETENTION_DAYS = new Set([7, 30, 90]);
 
 function normalizeName(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 20);
@@ -33,6 +34,10 @@ export function normalizePreferences(value = {}) {
       ? value.courseViewMode
       : "detailed",
     preserveAssignmentFilters: value.preserveAssignmentFilters === true,
+    showOperationErrors: value.showOperationErrors !== false,
+    diagnosticRetentionDays: DIAGNOSTIC_RETENTION_DAYS.has(Number(value.diagnosticRetentionDays))
+      ? Number(value.diagnosticRetentionDays)
+      : 30,
     pinnedCourseIds: Array.isArray(value.pinnedCourseIds)
       ? [...new Set(value.pinnedCourseIds.filter((id) => typeof id === "string"))].slice(0, 50)
       : [],

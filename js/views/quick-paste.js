@@ -1,11 +1,19 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows, courseStyle } from "../components/ui.js";
+import { runOperation, runStateTransaction, withPendingButton } from "../diagnostics/operations.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { confidenceLabel } from "../parser/confidence.js";
 import { buildReviewModel, parseAssignmentText } from "../parser/assignment-parser.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
-import { createAssignment, getCourse, getState, updateUi } from "../state.js";
+import {
+  createAssignment,
+  exportSnapshot,
+  getCourse,
+  getState,
+  importSnapshot,
+  updateUi,
+} from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 import {
@@ -348,7 +356,7 @@ export function renderQuickPaste(root) {
     }),
   });
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const value = source.value.trim();
     if (!value) {
@@ -356,7 +364,30 @@ export function renderQuickPaste(root) {
       source.focus();
       return;
     }
-    let parsed = parseAssignmentText(value, { courses: getState().courses });
+    const submit = qs("[type='submit']", form);
+    const result = await withPendingButton(submit, "整理中…", () => runOperation({
+      key: "parser:organize",
+      label: "整理貼上內容",
+      issueType: "parser-failed",
+      location: "快速貼上作業 → 貼上內容",
+      blockedAction: "整理老師公告",
+      reason: "本機整理程序無法完成",
+      recommendation: "原文已保留；可縮短內容或修正格式後重新整理。",
+      timeoutMs: 3000,
+      execute: async ({ signal }) => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (signal.aborted) return null;
+        return parseAssignmentText(value, { courses: getState().courses });
+      },
+    }));
+    if (!result.ok || !result.value?.assignments?.length) {
+      error.textContent = result.timeout
+        ? "整理時間過長，原文已保留，請縮短內容後再試一次"
+        : "目前無法整理內容，原文已保留";
+      source.focus();
+      return;
+    }
+    let parsed = result.value;
     parsed = applyPreselectedCourse(parsed, draft.preselectedCourseId);
     updateUi("quickPaste", {
       sourceText: value,
@@ -429,33 +460,47 @@ export function renderQuickPasteConfirm(root) {
   bindDateSettingRows(form);
   bindReviewForm(form);
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const values = collectReviewValues(form, parsed);
     if (!values) return;
-    const ids = values.map((assignment) => createAssignment({
-      title: assignment.title,
-      courseId: assignment.courseId,
-      dueDate: assignment.dueDate,
-      dueTime: assignment.dueTime || "23:59",
-      subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
-      deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
-      teacherRequirements: assignment.requirements.map((item) => item.value),
-      gradingCriteria: assignment.gradingCriteria.map((item) => item.value),
-      notes: [...assignment.notes, ...assignment.reminders, ...assignment.unknown]
-        .map((item) => item.value)
-        .join("\n"),
-      nextTaskId: assignment.nextTaskId,
-      originalAnnouncement: parsed.rawText,
-      parserVersion: parsed.parserVersion,
-      parsedAt: parsed.createdAt,
-      sourceSegments: assignment.sourceSegments,
-      parserWarnings: [...parsed.warnings, ...assignment.warnings],
-    })).filter(Boolean);
-    if (ids.length !== values.length) {
+    const submit = qs(".confirm-create-button", form);
+    const result = await withPendingButton(submit, "建立中…", async () => runStateTransaction({
+      key: "quick-paste:create",
+      label: "建立整理後的作業",
+      issueType: "assignment-create-failed",
+      location: "快速貼上作業 → 確認與修正",
+      blockedAction: "建立作業",
+      reason: "至少一份整理結果無法建立",
+      recommendation: "整理結果與原文已保留；確認作業名稱與課程後再試一次。",
+      snapshot: () => exportSnapshot(),
+      rollback: (snapshot) => importSnapshot(snapshot),
+      failWhen: (ids) => ids.length !== values.length,
+      execute: () => values.map((assignment) => createAssignment({
+        title: assignment.title,
+        courseId: assignment.courseId,
+        dueDate: assignment.dueDate,
+        dueTime: assignment.dueTime || "23:59",
+        subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
+        deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
+        teacherRequirements: assignment.requirements.map((item) => item.value),
+        gradingCriteria: assignment.gradingCriteria.map((item) => item.value),
+        notes: [...assignment.notes, ...assignment.reminders, ...assignment.unknown]
+          .map((item) => item.value)
+          .join("\n"),
+        nextTaskId: assignment.nextTaskId,
+        originalAnnouncement: parsed.rawText,
+        parserVersion: parsed.parserVersion,
+        parsedAt: parsed.createdAt,
+        sourceSegments: assignment.sourceSegments,
+        parserWarnings: [...parsed.warnings, ...assignment.warnings],
+      })).filter(Boolean),
+    }));
+    if (!result.ok) {
       showToast("有作業建立失敗，請檢查必填欄位");
       return;
     }
+    const ids = result.value;
     stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
     setUnsaved(false);
     setNavigationGuard(null);

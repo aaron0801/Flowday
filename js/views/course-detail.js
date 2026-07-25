@@ -1,5 +1,6 @@
 import { icon } from "../components/icons.js";
 import { assignmentCard, backHeader, courseStyle } from "../components/ui.js";
+import { guardEntity } from "../diagnostics/operations.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
@@ -10,7 +11,12 @@ import { html, qs, raw, setHTML } from "../utils/dom.js";
 
 export function renderCourseDetail(root, courseId) {
   const course = getCourse(courseId);
-  if (!course) {
+  if (!guardEntity(course, {
+    entityType: "課程",
+    location: "課程詳情",
+    blockedAction: "查看課程內容",
+    fallback: "返回課程列表重新選擇；這可能是已刪除課程的舊連結。",
+  })) {
     setHTML(
       root,
       html`

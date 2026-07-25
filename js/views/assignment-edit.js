@@ -1,9 +1,15 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows, courseStyle } from "../components/ui.js";
+import { guardEntity } from "../diagnostics/operations.js";
+import {
+  FORM_LIMITS,
+  reportFormValidation,
+  validateAssignmentValues,
+} from "../diagnostics/validation.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { openConfirm } from "../modals/sheet.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
-import { deleteAssignment, getAssignment, getCourse, updateAssignment } from "../state.js";
+import { deleteAssignment, getAssignment, getCourse, getState, updateAssignment } from "../state.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 
 function splitDueAt(value) {
@@ -88,7 +94,12 @@ function beforeUnload(event) {
 
 export function renderAssignmentEdit(root, assignmentId) {
   const assignment = getAssignment(assignmentId);
-  if (!assignment) {
+  if (!guardEntity(assignment, {
+    entityType: "作業",
+    location: "作業 → 編輯",
+    blockedAction: "編輯作業",
+    fallback: "返回作業列表重新選擇；未儲存內容不會覆蓋其他作業。",
+  })) {
     navigate("/assignments", { replace: true, bypassGuard: true });
     return;
   }
@@ -114,8 +125,10 @@ export function renderAssignmentEdit(root, assignmentId) {
             <div class="editor-section-body form-grid">
               <div class="field" data-field="title">
                 <label for="edit-assignment-title">作業名稱</label>
-                <input id="edit-assignment-title" name="title" value="${assignment.title}" required />
+                <input id="edit-assignment-title" name="title" value="${assignment.title}" maxlength="${FORM_LIMITS.assignmentTitle}" required />
                 <span class="field-error" data-error="title"></span>
+                <span class="field-hint" data-count="title">${assignment.title.length}／${FORM_LIMITS.assignmentTitle}</span>
+                <span class="field-warning" data-warning="title"></span>
               </div>
               <div class="field" data-field="courseId">
                 <span class="field-label">課程</span>
@@ -142,17 +155,19 @@ export function renderAssignmentEdit(root, assignmentId) {
                   <span class="date-setting-chevron" aria-hidden="true">›</span>
                 </label>
               </div>
-              <div class="field">
+              <div class="field" data-field="description">
                 <span class="field-label">狀態</span>
                 ${radioGroup("status", ["未開始", "進行中", "已完成"], assignment.status)}
               </div>
-              <div class="field">
+              <div class="field" data-field="notes">
                 <span class="field-label">優先度</span>
                 ${radioGroup("priority", ["低", "中", "高"], assignment.priority)}
               </div>
               <div class="field">
                 <label for="edit-assignment-description">說明</label>
-                <textarea id="edit-assignment-description" name="description" class="textarea-large">${assignment.description}</textarea>
+                <textarea id="edit-assignment-description" name="description" class="textarea-large" maxlength="${FORM_LIMITS.description}">${assignment.description}</textarea>
+                <span class="field-error" data-error="description"></span>
+                <span class="field-hint" data-count="description">${assignment.description.length}／${FORM_LIMITS.description}</span>
               </div>
             </div>
           </details>
@@ -241,7 +256,9 @@ export function renderAssignmentEdit(root, assignmentId) {
               </div>
               <div class="field">
                 <label for="edit-assignment-notes">備註</label>
-                <textarea id="edit-assignment-notes" name="notes" class="textarea-large">${assignment.notes}</textarea>
+                <textarea id="edit-assignment-notes" name="notes" class="textarea-large" maxlength="${FORM_LIMITS.notes}">${assignment.notes}</textarea>
+                <span class="field-error" data-error="notes"></span>
+                <span class="field-hint" data-count="notes">${assignment.notes.length}／${FORM_LIMITS.notes}</span>
               </div>
             </div>
           </details>
@@ -289,7 +306,22 @@ export function renderAssignmentEdit(root, assignmentId) {
   };
   setNavigationGuard(requestLeave);
 
-  form.addEventListener("input", markDirty);
+  form.addEventListener("input", (event) => {
+    markDirty();
+    const name = event.target.name;
+    const limits = {
+      title: FORM_LIMITS.assignmentTitle,
+      description: FORM_LIMITS.description,
+      notes: FORM_LIMITS.notes,
+    };
+    if (limits[name]) {
+      qs(`[data-count="${name}"]`, form).textContent = `${event.target.value.length}／${limits[name]}`;
+    }
+    const field = event.target.closest(".field");
+    field?.classList.remove("has-error");
+    const error = field?.querySelector(".field-error");
+    if (error) error.textContent = "";
+  });
   form.addEventListener("change", markDirty);
   qs("[data-editor-cancel]", root).addEventListener("click", () => back(`/assignments/${assignment.id}`));
   qs("[data-open-course-picker]", form).addEventListener("click", () => {
@@ -348,20 +380,36 @@ export function renderAssignmentEdit(root, assignmentId) {
       element.textContent = "";
     });
     const values = Object.fromEntries(new FormData(form).entries());
-    const errors = {};
-    if (!values.title.trim()) errors.title = "請輸入作業名稱";
-    if (!values.courseId) errors.courseId = "請選擇課程";
-    if (!values.dueDate) errors.dueDate = "請選擇截止日期";
+    const validation = validateAssignmentValues(values, {
+      courses: getState().courses,
+      assignments: getState().assignments,
+      assignmentId: assignment.id,
+    });
+    const { errors } = validation;
+    qs("[data-warning='title']", form).textContent = validation.warnings.title || "";
     if (Object.keys(errors).length) {
       Object.entries(errors).forEach(([name, message]) => {
-        qs(`[data-error="${name}"]`, form).textContent = message;
+        const error = qs(`[data-error="${name}"]`, form);
+        if (error) error.textContent = message;
+        qs(`[data-field="${name}"]`, form)?.classList.add("has-error");
       });
       qs(`[name="${Object.keys(errors)[0]}"]`, form)?.focus();
+      reportFormValidation({
+        result: validation,
+        title: "作業編輯頁無法儲存",
+        location: `作業 → ${assignment.title} → 編輯`,
+        blockedAction: "儲存修改",
+        recommendation: errors.dueDate === "截止日期早於目前日期"
+          ? "重新確認日期後再儲存"
+          : "修正標示欄位後再儲存；目前輸入會保留。",
+      });
       return;
     }
 
     submitting = true;
     saveButton.disabled = true;
+    saveButton.setAttribute("aria-busy", "true");
+    saveButton.textContent = "儲存中…";
     const resources = values.resourceUrl.trim()
       ? [{
           id: assignment.resources[0]?.id,
@@ -385,7 +433,9 @@ export function renderAssignmentEdit(root, assignmentId) {
     if (!success) {
       submitting = false;
       saveButton.disabled = false;
-      showToast("儲存失敗，請稍後再試");
+      saveButton.removeAttribute("aria-busy");
+      saveButton.textContent = "儲存";
+      showToast("作業編輯頁無法儲存，輸入內容已保留");
       return;
     }
     dirty = false;

@@ -3,6 +3,7 @@ import {
   canRetryIssue,
   getIssue,
   issueCopyText,
+  reportIssue,
   resolveIssue,
   retryIssue,
 } from "../diagnostics/diagnostics.js";
@@ -35,6 +36,8 @@ function technicalDetails(issue) {
         <div><dt>錯誤類型</dt><dd>${issue.technical.name || "未提供"}</dd></div>
         <div><dt>安全摘要</dt><dd>${issue.technical.summary || "未提供"}</dd></div>
         <div><dt>App 版本</dt><dd>${issue.appVersion}</dd></div>
+        <div><dt>Build</dt><dd>${issue.buildId}</dd></div>
+        <div><dt>Git Commit</dt><dd>${issue.gitCommit}</dd></div>
         <div><dt>Route</dt><dd>${issue.route}</dd></div>
         <div><dt>模式</dt><dd>${issue.displayMode}</dd></div>
         <div><dt>Viewport</dt><dd>${issue.viewport.width ?? "未知"} × ${issue.viewport.height ?? "未知"}</dd></div>
@@ -106,6 +109,7 @@ export function renderDiagnosticDetail(root, issueId) {
         : ""}
 
       <p class="diagnostic-timestamp">最後發生：${formatDateTime(issue.lastOccurredAt)}</p>
+      <p class="diagnostic-context">版本 ${issue.appVersion} · ${issue.route}</p>
 
       <div class="diagnostic-actions">
         ${canRetry
@@ -115,6 +119,9 @@ export function renderDiagnosticDetail(root, issueId) {
           ${issue.resolved ? "標記為未解決" : "標記已解決"}
         </button>
         <button class="button ghost full" type="button" data-copy-issue>複製問題資訊</button>
+        ${issue.type === "health-check"
+          ? raw(html`<button class="button ghost full" type="button" data-view-health>查看診斷資訊</button>`)
+          : ""}
       </div>
 
       ${technicalDetails(issue)}
@@ -144,8 +151,18 @@ export function renderDiagnosticDetail(root, issueId) {
     try {
       await copyText(issueCopyText(issue));
       showToast("問題資訊已複製");
-    } catch {
+    } catch (error) {
+      reportIssue({
+        type: "export-failed",
+        title: "問題資訊無法複製",
+        location: "問題中心 → 問題詳情",
+        blockedAction: "複製問題資訊",
+        reason: "Safari 沒有允許目前頁面使用剪貼簿",
+        recommendation: "展開技術資訊後手動選取，或匯出診斷報告。",
+        error,
+      });
       showToast("Safari 暫時無法複製，請展開技術資訊後手動選取");
     }
   });
+  qs("[data-view-health]", root)?.addEventListener("click", () => navigate("/diagnostics/info"));
 }

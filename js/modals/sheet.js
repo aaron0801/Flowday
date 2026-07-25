@@ -123,6 +123,10 @@ export function openSheet({
     dismiss: entry.dismiss,
     onRequestClose,
   });
+  if (!entry.id) {
+    entry.dismiss();
+    throw new Error("Overlay history unavailable");
+  }
   renderedLayer.dataset.overlayId = entry.id;
   renderedLayer.addEventListener("keydown", trapKeyboard);
   renderedLayer.querySelectorAll("[data-sheet-close]").forEach((button) => {

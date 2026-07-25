@@ -1,4 +1,5 @@
 import { initialAssignments, initialCourses, initialSettings } from "./mock-data.js";
+import { runStateTransaction } from "./diagnostics/operations.js";
 import { combineDateTime, dueLabel, getDayDistance, localDateKey, todayKey } from "./utils/date.js";
 import { uid } from "./utils/dom.js";
 import { loadPreferences, savePreferences } from "./utils/preferences.js";
@@ -122,6 +123,37 @@ const initialSnapshot = normalizeAssignmentData(initialCourses, initialAssignmen
   ...loadPreferences(),
 });
 let state = clone(initialSnapshot);
+
+function protectedMutation({
+  key,
+  label,
+  type,
+  location,
+  blockedAction,
+  reason,
+  recommendation,
+  execute,
+  failureValue = false,
+  failWhen = (value) => value === false,
+}) {
+  const result = runStateTransaction({
+    key,
+    label,
+    issueType: type,
+    location,
+    blockedAction,
+    reason,
+    recommendation,
+    snapshot: () => state,
+    rollback: (snapshot) => {
+      state = snapshot;
+      emit("rollback");
+    },
+    failWhen,
+    execute,
+  });
+  return result.ok ? result.value : failureValue;
+}
 
 function emit(action = "change") {
   listeners.forEach((listener) => listener(getState(), action));
@@ -483,24 +515,50 @@ export function setAssignmentSearchOpen(searchOpen) {
 }
 
 export function setAssignmentStatusFilter(statusFilter) {
-  assignmentListStateRecord().statusFilter = ASSIGNMENT_STATUS_FILTERS.has(statusFilter)
-    ? statusFilter
-    : "全部";
-  emit("setAssignmentStatusFilter");
+  return protectedMutation({
+    key: "filters:status",
+    label: "切換作業狀態",
+    type: "state-conflict",
+    location: "作業 → 篩選",
+    blockedAction: "切換作業狀態",
+    reason: "篩選狀態無法更新",
+    recommendation: "保留目前列表，重新選擇篩選條件。",
+    failWhen: () => false,
+    execute: () => {
+      assignmentListStateRecord().statusFilter = ASSIGNMENT_STATUS_FILTERS.has(statusFilter)
+        ? statusFilter
+        : "全部";
+      emit("setAssignmentStatusFilter");
+      return true;
+    },
+  });
 }
 
 export function setAssignmentAdvancedFilters(updates = {}) {
-  const list = assignmentListStateRecord();
-  list.advancedFilters = {
-    ...list.advancedFilters,
-    ...updates,
-    courseId: String(updates.courseId ?? list.advancedFilters.courseId ?? ""),
-    overdueOnly: Boolean(updates.overdueOnly ?? list.advancedFilters.overdueOnly),
-    highPriorityOnly: Boolean(
-      updates.highPriorityOnly ?? list.advancedFilters.highPriorityOnly,
-    ),
-  };
-  emit("setAssignmentAdvancedFilters");
+  return protectedMutation({
+    key: "filters:advanced",
+    label: "套用進階篩選",
+    type: "state-conflict",
+    location: "作業 → 篩選",
+    blockedAction: "套用進階篩選",
+    reason: "篩選條件無法更新",
+    recommendation: "目前列表會保留；重新開啟篩選後再試一次。",
+    failWhen: () => false,
+    execute: () => {
+      const list = assignmentListStateRecord();
+      list.advancedFilters = {
+        ...list.advancedFilters,
+        ...updates,
+        courseId: String(updates.courseId ?? list.advancedFilters.courseId ?? ""),
+        overdueOnly: Boolean(updates.overdueOnly ?? list.advancedFilters.overdueOnly),
+        highPriorityOnly: Boolean(
+          updates.highPriorityOnly ?? list.advancedFilters.highPriorityOnly,
+        ),
+      };
+      emit("setAssignmentAdvancedFilters");
+      return true;
+    },
+  });
 }
 
 export function clearAssignmentAdvancedFilter(key) {
@@ -510,25 +568,62 @@ export function clearAssignmentAdvancedFilter(key) {
 }
 
 export function clearAssignmentAdvancedFilters() {
-  assignmentListStateRecord().advancedFilters = defaultAdvancedFilters();
-  emit("clearAssignmentAdvancedFilters");
+  return protectedMutation({
+    key: "filters:clear-advanced",
+    label: "清除進階篩選",
+    type: "state-conflict",
+    location: "作業 → 篩選",
+    blockedAction: "清除進階篩選",
+    reason: "篩選條件無法清除",
+    recommendation: "重新進入作業頁後再試一次。",
+    failWhen: () => false,
+    execute: () => {
+      assignmentListStateRecord().advancedFilters = defaultAdvancedFilters();
+      emit("clearAssignmentAdvancedFilters");
+      return true;
+    },
+  });
 }
 
 export function resetAssignmentListFilters() {
-  const list = assignmentListStateRecord();
-  list.searchQuery = "";
-  list.statusFilter = "全部";
-  list.advancedFilters = defaultAdvancedFilters();
-  emit("resetAssignmentListFilters");
+  return protectedMutation({
+    key: "filters:reset",
+    label: "重設作業篩選",
+    type: "state-conflict",
+    location: "作業 → 篩選",
+    blockedAction: "重設全部篩選",
+    reason: "暫時篩選狀態無法重設",
+    recommendation: "重新載入作業頁後再試一次。",
+    failWhen: () => false,
+    execute: () => {
+      const list = assignmentListStateRecord();
+      list.searchQuery = "";
+      list.statusFilter = "全部";
+      list.advancedFilters = defaultAdvancedFilters();
+      emit("resetAssignmentListFilters");
+      return true;
+    },
+  });
 }
 
 export function setAssignmentSort(sortMode) {
   if (!ASSIGNMENT_SORTS.has(sortMode)) return false;
-  assignmentListStateRecord().sortMode = sortMode;
-  state.preferences = { ...state.preferences, assignmentSort: sortMode };
-  Object.assign(state.preferences, savePreferences(state.preferences));
-  emit("setAssignmentSort");
-  return true;
+  return protectedMutation({
+    key: "assignments:sort",
+    label: "排序作業",
+    type: "state-conflict",
+    location: "作業",
+    blockedAction: "更新作業排序",
+    reason: "排序偏好無法更新",
+    recommendation: "保留目前排序，重新選擇一次。",
+    execute: () => {
+      assignmentListStateRecord().sortMode = sortMode;
+      state.preferences = { ...state.preferences, assignmentSort: sortMode };
+      Object.assign(state.preferences, savePreferences(state.preferences));
+      emit("setAssignmentSort");
+      return true;
+    },
+  });
 }
 
 export function setAssignmentViewMode(viewMode) {
@@ -609,70 +704,105 @@ export function selectCourseStats(courseId) {
 }
 
 export function createAssignment(values) {
-  const payload = assignmentPayload(values);
-  if (!payload.title || !payload.courseId) return null;
+  return protectedMutation({
+    key: "assignment:create",
+    label: "建立作業",
+    type: "assignment-create-failed",
+    location: "新增作業",
+    blockedAction: "建立作業",
+    reason: "作業資料不完整或建立期間發生中斷",
+    recommendation: "目前輸入會保留；確認作業名稱與課程後再試一次。",
+    failureValue: null,
+    failWhen: (value) => !value,
+    execute: () => {
+      const payload = assignmentPayload(values);
+      if (!payload.title || !payload.courseId) return null;
 
-  const signature = JSON.stringify([payload.title, payload.courseId, payload.dueAt]);
-  const now = Date.now();
-  if (signature === lastCreate.signature && now - lastCreate.at < 900) return lastCreate.id;
+      const signature = JSON.stringify([payload.title, payload.courseId, payload.dueAt]);
+      const now = Date.now();
+      if (signature === lastCreate.signature && now - lastCreate.at < 900) return lastCreate.id;
 
-  const id = uid("assignment");
-  const assignment = {
-    id,
-    ...payload,
-    createdAt: combineDateTime(localDateKey(), "12:00"),
-    nextStepId: "",
-  };
-  applyRequestedStatus(assignment, values.status);
-  state.assignments.unshift(assignment);
-  replaceOwnedItems("tasks", id, values.subtasks ?? [], "task");
-  replaceOwnedItems("deliverables", id, values.deliverables ?? [], "delivery");
-  replaceOwnedItems("requirements", id, values.teacherRequirements ?? [], "requirement");
-  replaceOwnedItems("gradingCriteria", id, values.gradingCriteria ?? [], "criterion");
-  replaceOwnedItems("resources", id, values.resources ?? [], "resource");
-  assignment.nextStepId = state.tasks.some(
-    (task) => task.assignmentId === id && task.id === values.nextTaskId,
-  )
-    ? values.nextTaskId
-    : "";
-  lastCreate = { signature, at: now, id };
-  emit("createAssignment");
-  return id;
+      const id = uid("assignment");
+      const assignment = {
+        id,
+        ...payload,
+        createdAt: combineDateTime(localDateKey(), "12:00"),
+        nextStepId: "",
+      };
+      applyRequestedStatus(assignment, values.status);
+      state.assignments.unshift(assignment);
+      replaceOwnedItems("tasks", id, values.subtasks ?? [], "task");
+      replaceOwnedItems("deliverables", id, values.deliverables ?? [], "delivery");
+      replaceOwnedItems("requirements", id, values.teacherRequirements ?? [], "requirement");
+      replaceOwnedItems("gradingCriteria", id, values.gradingCriteria ?? [], "criterion");
+      replaceOwnedItems("resources", id, values.resources ?? [], "resource");
+      assignment.nextStepId = state.tasks.some(
+        (task) => task.assignmentId === id && task.id === values.nextTaskId,
+      )
+        ? values.nextTaskId
+        : "";
+      lastCreate = { signature, at: now, id };
+      emit("createAssignment");
+      return id;
+    },
+  });
 }
 
 export function updateAssignment(assignmentId, values) {
-  const assignment = assignmentRecord(assignmentId);
-  if (!assignment) return false;
-  Object.assign(assignment, assignmentPayload(values, assignment));
-  applyRequestedStatus(assignment, values.status);
+  return protectedMutation({
+    key: `assignment:update:${assignmentId || "missing"}`,
+    label: "儲存作業",
+    type: "assignment-save-failed",
+    location: `作業 → ${assignmentRecord(assignmentId)?.title || "已不存在的作業"} → 編輯`,
+    blockedAction: "儲存修改",
+    reason: assignmentRecord(assignmentId) ? "作業更新期間發生中斷" : "這份作業已不存在",
+    recommendation: "目前輸入會保留；返回作業列表確認後再試一次。",
+    execute: () => {
+      const assignment = assignmentRecord(assignmentId);
+      if (!assignment) return false;
+      Object.assign(assignment, assignmentPayload(values, assignment));
+      applyRequestedStatus(assignment, values.status);
 
-  if (values.subtasks) replaceOwnedItems("tasks", assignmentId, values.subtasks, "task");
-  if (values.deliverables) replaceOwnedItems("deliverables", assignmentId, values.deliverables, "delivery");
-  if (values.teacherRequirements) {
-    replaceOwnedItems("requirements", assignmentId, values.teacherRequirements, "requirement");
-  }
-  if (values.gradingCriteria) {
-    replaceOwnedItems("gradingCriteria", assignmentId, values.gradingCriteria, "criterion");
-  }
-  if (values.resources) replaceOwnedItems("resources", assignmentId, values.resources, "resource");
+      if (values.subtasks) replaceOwnedItems("tasks", assignmentId, values.subtasks, "task");
+      if (values.deliverables) replaceOwnedItems("deliverables", assignmentId, values.deliverables, "delivery");
+      if (values.teacherRequirements) {
+        replaceOwnedItems("requirements", assignmentId, values.teacherRequirements, "requirement");
+      }
+      if (values.gradingCriteria) {
+        replaceOwnedItems("gradingCriteria", assignmentId, values.gradingCriteria, "criterion");
+      }
+      if (values.resources) replaceOwnedItems("resources", assignmentId, values.resources, "resource");
 
-  const tasks = ordered(state.tasks, assignmentId);
-  if (assignment.nextStepId && !tasks.some((task) => task.id === assignment.nextStepId)) {
-    assignment.nextStepId = tasks.find((task) => !task.done)?.id ?? tasks[0]?.id ?? "";
-  }
-  if (!values.status) syncCompletionStatus(assignmentId);
-  emit("updateAssignment");
-  return true;
+      const tasks = ordered(state.tasks, assignmentId);
+      if (assignment.nextStepId && !tasks.some((task) => task.id === assignment.nextStepId)) {
+        assignment.nextStepId = tasks.find((task) => !task.done)?.id ?? tasks[0]?.id ?? "";
+      }
+      if (!values.status) syncCompletionStatus(assignmentId);
+      emit("updateAssignment");
+      return true;
+    },
+  });
 }
 
 export function deleteAssignment(assignmentId) {
-  if (!assignmentRecord(assignmentId)) return false;
-  state.assignments = state.assignments.filter((item) => item.id !== assignmentId);
-  ["tasks", "deliverables", "requirements", "gradingCriteria", "resources"].forEach((name) => {
-    state[name] = state[name].filter((item) => item.assignmentId !== assignmentId);
+  return protectedMutation({
+    key: `assignment:delete:${assignmentId || "missing"}`,
+    label: "刪除作業",
+    type: "assignment-delete-failed",
+    location: "作業詳情",
+    blockedAction: "刪除作業",
+    reason: assignmentRecord(assignmentId) ? "刪除期間發生中斷" : "這份作業已不存在",
+    recommendation: "返回作業列表確認資料；若仍存在，可重新刪除。",
+    execute: () => {
+      if (!assignmentRecord(assignmentId)) return false;
+      state.assignments = state.assignments.filter((item) => item.id !== assignmentId);
+      ["tasks", "deliverables", "requirements", "gradingCriteria", "resources"].forEach((name) => {
+        state[name] = state[name].filter((item) => item.assignmentId !== assignmentId);
+      });
+      emit("deleteAssignment");
+      return true;
+    },
   });
-  emit("deleteAssignment");
-  return true;
 }
 
 export function archiveAssignment(assignmentId, archived = true) {
@@ -684,21 +814,43 @@ export function archiveAssignment(assignmentId, archived = true) {
 }
 
 export function completeAssignment(assignmentId) {
-  const assignment = assignmentRecord(assignmentId);
-  if (!assignment || assignment.completedAt) return Boolean(assignment);
-  assignment.completedAt = currentLocalDateTime();
-  assignment.manualInProgress = false;
-  emit("completeAssignment");
-  return true;
+  return protectedMutation({
+    key: `assignment:complete:${assignmentId || "missing"}`,
+    label: "標記整份作業完成",
+    type: "assignment-complete-failed",
+    location: "作業詳情",
+    blockedAction: "標記整份作業完成",
+    reason: assignmentRecord(assignmentId) ? "完成狀態更新期間發生中斷" : "這份作業已不存在",
+    recommendation: "返回作業列表確認狀態後再試一次。",
+    execute: () => {
+      const assignment = assignmentRecord(assignmentId);
+      if (!assignment || assignment.completedAt) return Boolean(assignment);
+      assignment.completedAt = currentLocalDateTime();
+      assignment.manualInProgress = false;
+      emit("completeAssignment");
+      return true;
+    },
+  });
 }
 
 export function reopenAssignment(assignmentId) {
-  const assignment = assignmentRecord(assignmentId);
-  if (!assignment) return false;
-  assignment.completedAt = null;
-  assignment.manualInProgress = false;
-  emit("reopenAssignment");
-  return true;
+  return protectedMutation({
+    key: `assignment:reopen:${assignmentId || "missing"}`,
+    label: "重新開啟作業",
+    type: "assignment-reopen-failed",
+    location: "已完成作業",
+    blockedAction: "重新開啟作業",
+    reason: assignmentRecord(assignmentId) ? "作業狀態更新期間發生中斷" : "這份作業已不存在",
+    recommendation: "重新整理已完成作業列表後再試一次。",
+    execute: () => {
+      const assignment = assignmentRecord(assignmentId);
+      if (!assignment) return false;
+      assignment.completedAt = null;
+      assignment.manualInProgress = false;
+      emit("reopenAssignment");
+      return true;
+    },
+  });
 }
 
 export function completeTask(assignmentId, taskId) {
@@ -799,46 +951,97 @@ export const addToToday = (assignmentId, taskId) => scheduleTask(assignmentId, t
 export const removeFromToday = unscheduleTask;
 
 export function createCourse(values) {
-  const name = String(values.name ?? "").trim();
-  if (!name) return null;
-  const course = {
-    id: uid("course"),
-    name,
-    teacher: String(values.teacher ?? "").trim() || "尚未設定老師",
-    color: values.color ?? "blue",
-  };
-  state.courses.push(course);
-  emit("createCourse");
-  return course.id;
+  return protectedMutation({
+    key: "course:create",
+    label: "建立課程",
+    type: "course-create-failed",
+    location: "新增課程",
+    blockedAction: "建立課程",
+    reason: "課程名稱空白或建立期間發生中斷",
+    recommendation: "目前輸入會保留；確認課程名稱後再試一次。",
+    failureValue: null,
+    failWhen: (value) => !value,
+    execute: () => {
+      const name = String(values.name ?? "").trim();
+      if (!name) return null;
+      const course = {
+        id: uid("course"),
+        name,
+        teacher: String(values.teacher ?? "").trim() || "尚未設定老師",
+        color: values.color ?? "blue",
+      };
+      state.courses.push(course);
+      emit("createCourse");
+      return course.id;
+    },
+  });
 }
 
 export function updateCourse(courseId, values) {
-  const course = getCourse(courseId);
-  if (!course) return false;
-  Object.assign(course, {
-    name: String(values.name ?? course.name).trim(),
-    teacher: String(values.teacher ?? course.teacher).trim(),
-    color: values.color ?? course.color,
+  return protectedMutation({
+    key: `course:update:${courseId || "missing"}`,
+    label: "儲存課程",
+    type: "course-update-failed",
+    location: "課程 → 編輯",
+    blockedAction: "儲存課程修改",
+    reason: getCourse(courseId) ? "課程更新期間發生中斷" : "這門課程已不存在",
+    recommendation: "目前輸入會保留；返回課程列表確認後再試一次。",
+    execute: () => {
+      const course = getCourse(courseId);
+      if (!course) return false;
+      Object.assign(course, {
+        name: String(values.name ?? course.name).trim(),
+        teacher: String(values.teacher ?? course.teacher).trim(),
+        color: values.color ?? course.color,
+      });
+      emit("updateCourse");
+      return true;
+    },
   });
-  emit("updateCourse");
-  return true;
 }
 
 export function deleteCourse(courseId) {
-  const count = state.assignments.filter((assignment) => assignment.courseId === courseId).length;
-  if (count) return { ok: false, reason: `這門課仍有 ${count} 份作業，請先移動或刪除作業。` };
-  state.courses = state.courses.filter((course) => course.id !== courseId);
-  emit("deleteCourse");
-  return { ok: true };
+  return protectedMutation({
+    key: `course:delete:${courseId || "missing"}`,
+    label: "刪除課程",
+    type: "course-delete-failed",
+    location: "課程詳情",
+    blockedAction: "刪除課程",
+    reason: "課程仍有作業，或刪除期間發生中斷",
+    recommendation: "先移動或刪除課程內的作業，再重新刪除課程。",
+    failureValue: { ok: false, reason: "課程無法刪除，請確認課程是否仍有作業。" },
+    failWhen: () => false,
+    execute: () => {
+      const count = state.assignments.filter((assignment) => assignment.courseId === courseId).length;
+      if (count) return { ok: false, reason: `這門課仍有 ${count} 份作業，請先移動或刪除作業。` };
+      if (!getCourse(courseId)) return { ok: false, reason: "這門課程已不存在。" };
+      state.courses = state.courses.filter((course) => course.id !== courseId);
+      emit("deleteCourse");
+      return { ok: true };
+    },
+  });
 }
 
 export const saveCourse = createCourse;
 
 export function updatePreferences(updates) {
-  state.preferences = { ...state.preferences, ...updates };
-  Object.assign(state.preferences, savePreferences(state.preferences));
-  emit("updatePreferences");
-  return clone(state.preferences);
+  return protectedMutation({
+    key: "preferences:update",
+    label: "儲存偏好",
+    type: "preferences-write-failed",
+    location: "設定",
+    blockedAction: "保存顯示與操作偏好",
+    reason: "Safari 無法寫入偏好，或偏好格式不正確",
+    recommendation: "目前畫面設定仍可使用；確認 Safari 網站儲存後再試一次。",
+    failureValue: clone(state.preferences),
+    failWhen: () => false,
+    execute: () => {
+      state.preferences = { ...state.preferences, ...updates };
+      Object.assign(state.preferences, savePreferences(state.preferences));
+      emit("updatePreferences");
+      return clone(state.preferences);
+    },
+  });
 }
 
 export function toggleCoursePin(courseId) {
@@ -1008,31 +1211,45 @@ export function exportSnapshot() {
 }
 
 export function importSnapshot(snapshot) {
-  if (!snapshot || !Array.isArray(snapshot.courses) || !Array.isArray(snapshot.assignments)) {
-    throw new Error("備份格式不正確");
-  }
-  if (Array.isArray(snapshot.tasks)) {
-    const preferences = {
-      ...clone(initialSettings),
-      ...(snapshot.preferences ?? snapshot.settings ?? {}),
-    };
-    state = {
-      ...clone(initialSnapshot),
-      ...clone(snapshot),
-      preferences,
-      ui: {
-        ...clone(initialSnapshot.ui),
-        assignmentList: defaultAssignmentListUi(preferences),
-      },
-    };
-  } else {
-    state = normalizeAssignmentData(
-      snapshot.courses,
-      snapshot.assignments,
-      snapshot.preferences ?? snapshot.settings ?? initialSettings,
-    );
-  }
-  emit("importSnapshot");
+  const result = protectedMutation({
+    key: "data:import",
+    label: "匯入備份",
+    type: "import-failed",
+    location: "設定 → 資料",
+    blockedAction: "匯入示範備份",
+    reason: "備份格式不正確或讀取期間發生中斷",
+    recommendation: "原本資料已保留；請重新選擇有效的 Flowday JSON 備份。",
+    execute: () => {
+      if (!snapshot || !Array.isArray(snapshot.courses) || !Array.isArray(snapshot.assignments)) {
+        throw new Error("備份格式不正確");
+      }
+      if (Array.isArray(snapshot.tasks)) {
+        const preferences = {
+          ...clone(initialSettings),
+          ...(snapshot.preferences ?? snapshot.settings ?? {}),
+        };
+        state = {
+          ...clone(initialSnapshot),
+          ...clone(snapshot),
+          preferences,
+          ui: {
+            ...clone(initialSnapshot.ui),
+            assignmentList: defaultAssignmentListUi(preferences),
+          },
+        };
+      } else {
+        state = normalizeAssignmentData(
+          snapshot.courses,
+          snapshot.assignments,
+          snapshot.preferences ?? snapshot.settings ?? initialSettings,
+        );
+      }
+      emit("importSnapshot");
+      return true;
+    },
+  });
+  if (!result) throw new Error("備份無法匯入");
+  return true;
 }
 
 export function rescheduleAssignment(assignmentId, dueAt) {

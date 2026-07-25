@@ -1,7 +1,26 @@
 import { showIssueToast, showToast } from "./components/feedback.js";
 import { hydrateIcons } from "./components/icons.js";
-import { installGlobalDiagnostics, reportIssue } from "./diagnostics/diagnostics.js";
-import { back, currentRoute, initRouter, navigate, setNavigationGuard } from "./router.js";
+import { configureDiagnostics, installGlobalDiagnostics, reportIssue } from "./diagnostics/diagnostics.js";
+import {
+  beginStartupRecovery,
+  markCleanShutdown,
+  markStartupFailure,
+  markStartupReady,
+} from "./diagnostics/startup-recovery.js";
+import {
+  recordCriticalFailure,
+  renderMinimalSafeModeFallback,
+  resetCriticalFailures,
+  safeModeState,
+} from "./diagnostics/safe-mode.js";
+import {
+  back,
+  currentRoute,
+  initRouter,
+  isKnownRoute,
+  navigate,
+  setNavigationGuard,
+} from "./router.js";
 import { getState, prepareAssignmentListForRoute } from "./state.js";
 import { qs } from "./utils/dom.js";
 import { applyTheme } from "./utils/theme.js";
@@ -13,11 +32,13 @@ import { renderCompletedAssignments } from "./views/completed-assignments.js";
 import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
 import { renderDiagnosticDetail } from "./views/diagnostic-detail.js";
+import { renderDiagnosticInfo } from "./views/diagnostic-info.js";
 import { renderDiagnosticReport } from "./views/diagnostic-report.js";
 import { renderDiagnostics } from "./views/diagnostics.js";
 import { renderHome } from "./views/home.js";
 import { renderNotFound } from "./views/not-found.js";
 import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.js";
+import { renderSafeMode } from "./views/safe-mode.js";
 import { renderSettings } from "./views/settings.js";
 
 const app = qs("#app");
@@ -37,7 +58,9 @@ function routeLocation(route) {
     "quick-paste-confirm": "快速貼上作業 → 確認",
     diagnostics: "問題中心",
     "diagnostic-detail": "問題中心 → 問題詳情",
+    "diagnostic-info": "設定 → 系統與診斷 → 診斷資訊",
     "diagnostics-report": "問題中心 → 回報其他問題",
+    "safe-mode": "安全模式",
     "not-found": "未知頁面",
   };
   return labels[route.name] ?? "目前頁面";
@@ -85,19 +108,33 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "course-detail": () => renderCourseDetail(app, route.id),
     diagnostics: () => renderDiagnostics(app),
     "diagnostic-detail": () => renderDiagnosticDetail(app, route.id),
+    "diagnostic-info": () => renderDiagnosticInfo(app),
     "diagnostics-report": () => renderDiagnosticReport(app),
+    "safe-mode": () => renderSafeMode(app),
     settings: () => renderSettings(app),
     "not-found": () => renderNotFound(app),
   };
 
   try {
     (renderers[route.name] ?? renderers["not-found"])();
+    if (route.name !== "safe-mode") resetCriticalFailures();
   } catch (error) {
-    renderRouteFailure(route, error);
+    markStartupFailure(route.hash, error);
+    if (route.name !== "safe-mode" && recordCriticalFailure(route.name)) {
+      try {
+        renderSafeMode(app);
+      } catch {
+        renderMinimalSafeModeFallback(app);
+      }
+    } else if (route.name === "safe-mode") {
+      renderMinimalSafeModeFallback(app);
+    } else {
+      renderRouteFailure(route, error);
+    }
   }
   document.body.classList.toggle(
     "is-fullscreen-route",
-    ["assignment-edit", "quick-paste", "quick-paste-confirm", "diagnostics-report"].includes(route.name),
+    ["assignment-edit", "quick-paste", "quick-paste-confirm", "diagnostics-report", "safe-mode"].includes(route.name),
   );
   hydrateIcons(app);
   updateNavigation(route.name);
@@ -110,7 +147,7 @@ function updateNavigation(routeName) {
       item.dataset.route === routeName ||
       (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit", "completed-assignments"].includes(routeName)) ||
       (item.dataset.route === "courses" && routeName === "course-detail") ||
-      (item.dataset.route === "settings" && ["diagnostics", "diagnostic-detail", "diagnostics-report"].includes(routeName));
+      (item.dataset.route === "settings" && ["diagnostics", "diagnostic-detail", "diagnostic-info", "diagnostics-report"].includes(routeName));
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -132,17 +169,38 @@ document.addEventListener("click", (event) => {
 });
 
 installGlobalDiagnostics();
+configureDiagnostics(getState().preferences);
 window.addEventListener("flowday:diagnostics-change", (event) => {
   if (event.detail?.action !== "report" || !event.detail.issue) return;
+  if (getState().preferences.showOperationErrors === false) return;
   showIssueToast(event.detail.issue);
+});
+window.addEventListener("flowday:operation-change", (event) => {
+  if (event.detail?.action === "duplicate") {
+    showToast(event.detail.message || "操作正在進行，請稍候。");
+  } else if (event.detail?.action === "slow") {
+    showToast(event.detail.message || "操作時間較久，仍在處理。");
+  }
 });
 window.addEventListener("pageshow", () => applyTheme(getState().preferences.theme));
 
 hydrateIcons(document);
 applyTheme(getState().preferences.theme);
 initViewportSupport();
+const startup = beginStartupRecovery({
+  route: window.location.hash || "#/",
+  routeKnown: isKnownRoute(window.location.hash || "#/"),
+});
 initRouter(renderRoute);
-renderRoute({ route: currentRoute(), scrollY: 0 });
+if (startup.safeMode || safeModeState().active) {
+  navigate("/safe-mode", { replace: true, bypassGuard: true });
+} else if (!startup.routeKnown) {
+  navigate("/", { replace: true, bypassGuard: true });
+} else {
+  renderRoute({ route: currentRoute(), scrollY: 0 });
+}
+markStartupReady(currentRoute().hash);
+window.addEventListener("pagehide", () => markCleanShutdown(currentRoute().hash));
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {

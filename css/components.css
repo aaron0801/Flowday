@@ -393,6 +393,22 @@
   font-size: var(--text-small);
 }
 
+.field-hint,
+.field-warning {
+  min-height: 1.2em;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.field-hint {
+  text-align: right;
+}
+
+.field-warning {
+  color: var(--color-warning);
+}
+
 .field.has-error input,
 .field.has-error select {
   border-color: var(--color-danger);

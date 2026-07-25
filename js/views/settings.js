@@ -1,6 +1,14 @@
 import { showToast } from "../components/feedback.js";
 import { pageHeader } from "../components/ui.js";
-import { diagnosticsSummary } from "../diagnostics/diagnostics.js";
+import {
+  clearResolvedIssues,
+  configureDiagnostics,
+  diagnosticsSummary,
+  reportIssue,
+} from "../diagnostics/diagnostics.js";
+import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
+import { runOperation, runStateTransaction } from "../diagnostics/operations.js";
+import { buildDiagnosticReport } from "../diagnostics/report.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
@@ -19,6 +27,7 @@ import { applyTheme } from "../utils/theme.js";
 export function renderSettings(root) {
   const { preferences: settings, courses, assignments } = getState();
   const diagnosticStatus = diagnosticsSummary();
+  const systemHealth = healthSummary();
   setHTML(
     root,
     html`
@@ -145,11 +154,47 @@ export function renderSettings(root) {
           <div class="settings-group">
             <button class="settings-action diagnostic-settings-action" type="button" data-action="view-diagnostics">
               <span>系統狀態</span>
-              <span class="muted">${diagnosticStatus.status}</span>
+              <span class="health-status is-${systemHealth.status === "正常" ? "healthy" : systemHealth.status === "發現問題" ? "error" : "warning"}">
+                ${systemHealth.status}
+              </span>
             </button>
             <button class="settings-action diagnostic-settings-action" type="button" data-action="view-diagnostics">
               <span>已檢查到的問題</span>
               <span class="muted">${diagnosticStatus.unresolved} 項未解決</span>
+            </button>
+            <button class="settings-action" type="button" data-action="diagnostic-info">
+              診斷資訊
+            </button>
+            <button class="settings-action" type="button" data-action="run-health-check">
+              立即執行系統檢查
+            </button>
+            <div class="settings-row">
+              <span>顯示操作錯誤提示</span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  data-setting="showOperationErrors"
+                  ${settings.showOperationErrors ? raw("checked") : ""}
+                  aria-label="顯示操作錯誤提示"
+                />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <label for="diagnostic-retention">診斷資料保留</label>
+              <select id="diagnostic-retention" data-setting="diagnosticRetentionDays" aria-label="診斷資料保留時間">
+                ${[7, 30, 90].map((days) => raw(html`
+                  <option value="${days}" ${settings.diagnosticRetentionDays === days ? raw("selected") : ""}>
+                    ${days} 天
+                  </option>
+                `))}
+              </select>
+            </div>
+            <button class="settings-action" type="button" data-action="export-diagnostics">
+              匯出診斷報告
+            </button>
+            <button class="settings-action" type="button" data-action="clear-resolved-issues">
+              清除已解決問題
             </button>
           </div>
           <p class="prototype-note">操作失敗與系統異常會以可理解的方式保存在這台裝置。</p>
@@ -204,11 +249,47 @@ function bindSettings(root) {
   root.querySelectorAll("[data-action='view-diagnostics']").forEach((button) => {
     button.addEventListener("click", () => navigate("/diagnostics"));
   });
+  qs("[data-action='diagnostic-info']", root)?.addEventListener("click", () =>
+    navigate("/diagnostics/info"),
+  );
+  qs("[data-action='run-health-check']", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "檢查中…";
+    await runSystemHealthCheck({ state: getState() });
+    showToast("系統檢查已完成");
+    renderSettings(root);
+  });
+  qs("[data-action='export-diagnostics']", root)?.addEventListener("click", exportDiagnosticData);
+  qs("[data-action='clear-resolved-issues']", root)?.addEventListener("click", () => {
+    const summary = diagnosticsSummary();
+    const resolved = summary.total - summary.unresolved;
+    if (!resolved) {
+      showToast("目前沒有已解決問題");
+      return;
+    }
+    openConfirm({
+      title: "清除已解決問題？",
+      message: `將移除 ${resolved} 筆已恢復紀錄；未解決與嚴重問題會保留。`,
+      confirmLabel: "清除已解決",
+      onConfirm: () => {
+        const removed = clearResolvedIssues();
+        renderSettings(root);
+        showToast(`已清除 ${removed} 筆已解決問題`);
+      },
+    });
+  });
   root.querySelectorAll("[data-setting]").forEach((input) => {
     if (input.name === "theme") return;
     input.addEventListener("change", () => {
       const value = input.type === "checkbox" ? input.checked : input.value;
-      updateSetting(input.dataset.setting, value);
+      const normalizedValue = input.dataset.setting === "diagnosticRetentionDays"
+        ? Number(value)
+        : value;
+      updateSetting(input.dataset.setting, normalizedValue);
+      if (input.dataset.setting === "diagnosticRetentionDays") {
+        configureDiagnostics({ diagnosticRetentionDays: normalizedValue });
+      }
       showToast("偏好已更新");
     });
   });
@@ -238,26 +319,81 @@ function bindSettings(root) {
 }
 
 function exportData() {
-  const blob = new Blob([JSON.stringify(exportSnapshot(), null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `flowday-backup-${localDateKey()}.json`;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("示範備份已匯出");
+  const result = runStateTransaction({
+    key: "data:export",
+    label: "匯出示範備份",
+    issueType: "export-failed",
+    location: "設定 → 資料",
+    blockedAction: "匯出示範備份",
+    reason: "瀏覽器無法建立下載檔案",
+    recommendation: "資料沒有變更；確認 Safari 允許下載後再試一次。",
+    execute: () => {
+      const blob = new Blob([JSON.stringify(exportSnapshot(), null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `flowday-backup-${localDateKey()}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    },
+  });
+  if (result.ok) showToast("示範備份已匯出");
+}
+
+function exportDiagnosticData() {
+  const result = runStateTransaction({
+    key: "diagnostics:export",
+    label: "匯出診斷報告",
+    issueType: "export-failed",
+    location: "設定 → 系統與診斷",
+    blockedAction: "匯出診斷報告",
+    reason: "瀏覽器無法建立診斷下載檔案",
+    recommendation: "前往診斷資訊頁複製純文字報告，或確認 Safari 允許下載。",
+    execute: () => {
+      const payload = buildDiagnosticReport({ state: getState(), route: window.location.hash });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `flowday-diagnostics-${localDateKey()}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    },
+  });
+  if (result.ok) showToast("診斷報告已匯出");
 }
 
 async function importData(input, root) {
   const file = input.files?.[0];
   if (!file) return;
   try {
-    const snapshot = JSON.parse(await file.text());
-    importSnapshot(snapshot);
+    const result = await runOperation({
+      key: "data:read-import",
+      label: "讀取示範備份",
+      issueType: "import-failed",
+      location: "設定 → 資料",
+      blockedAction: "讀取示範備份",
+      reason: "備份檔案格式不正確或讀取時間過長",
+      recommendation: "原本資料已保留；請選擇有效的 Flowday JSON 備份。",
+      timeoutMs: 5000,
+      execute: async () => JSON.parse(await file.text()),
+    });
+    if (!result.ok) return;
+    importSnapshot(result.value);
     applyTheme(getState().preferences.theme);
     renderSettings(root);
     showToast("示範備份已匯入");
-  } catch {
+  } catch (error) {
+    reportIssue({
+      type: "import-failed",
+      location: "設定 → 資料",
+      blockedAction: "匯入示範備份",
+      reason: "備份檔案格式不正確",
+      recommendation: "原本資料已保留；請重新選擇有效的 Flowday JSON 備份。",
+      error,
+    });
     showToast("匯入失敗：請選擇有效的 Flowday JSON 備份");
   } finally {
     input.value = "";

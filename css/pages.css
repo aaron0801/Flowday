@@ -783,6 +783,26 @@
   text-align: left;
 }
 
+.settings-group > :is(.settings-row, .settings-action) + :is(.settings-row, .settings-action) {
+  border-top: 1px solid var(--color-divider);
+}
+
+.health-status {
+  flex: 0 0 auto;
+  color: var(--color-warning);
+  font-size: var(--text-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.health-status.is-healthy {
+  color: var(--color-success);
+}
+
+.health-status.is-error {
+  color: var(--color-danger);
+}
+
 .diagnostics-page {
   min-width: 0;
 }
@@ -1065,6 +1085,13 @@
   font-size: var(--text-small);
 }
 
+.diagnostic-context {
+  margin-top: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
 .diagnostic-actions {
   display: grid;
   gap: var(--space-2);
@@ -1158,6 +1185,163 @@
 
 .diagnostic-settings-action + .diagnostic-settings-action {
   border-top: 1px solid var(--color-divider);
+}
+
+.diagnostic-status-banner {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-warning-soft);
+}
+
+.diagnostic-status-banner.is-healthy {
+  background: var(--color-success-soft);
+}
+
+.diagnostic-status-banner.is-error {
+  background: var(--color-danger-soft);
+}
+
+.diagnostic-status-banner span,
+.diagnostic-status-banner small {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.diagnostic-status-banner strong {
+  font-size: var(--text-section-title);
+}
+
+.diagnostic-info-list {
+  overflow: hidden;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.diagnostic-info-row {
+  display: grid;
+  min-height: 3.25rem;
+  grid-template-columns: minmax(7rem, 42%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.diagnostic-info-row + .diagnostic-info-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.diagnostic-info-row dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.diagnostic-info-row dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.manual-copy-panel {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.manual-copy-panel[hidden] {
+  display: none;
+}
+
+.manual-copy-panel textarea {
+  min-height: 12rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1rem;
+}
+
+.safe-mode-page {
+  min-height: 100dvh;
+  padding-top: max(var(--space-5), env(safe-area-inset-top));
+  padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom));
+}
+
+.safe-mode-header {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-6);
+}
+
+.safe-mode-header p,
+.safe-mode-header span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.safe-mode-header h1 {
+  font-size: var(--text-page-title);
+}
+
+.safe-mode-intro {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--color-divider);
+  border-radius: calc(var(--radius-card) + 0.25rem);
+  background: var(--color-surface);
+}
+
+.safe-mode-intro p,
+.safe-mode-intro small {
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+}
+
+.safe-mode-actions {
+  display: grid;
+  overflow: hidden;
+  margin-top: var(--space-5);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.safe-mode-actions button {
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.safe-mode-actions button + button {
+  border-top: 1px solid var(--color-divider);
+}
+
+.safe-mode-actions button:active {
+  background: var(--color-surface-secondary);
+}
+
+.safe-mode-minimal {
+  display: grid;
+  min-height: 100dvh;
+  align-content: center;
+  gap: var(--space-4);
+  padding:
+    max(var(--space-5), env(safe-area-inset-top))
+    max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-6), env(safe-area-inset-bottom))
+    max(var(--space-4), env(safe-area-inset-left));
+  background: var(--color-app);
+  color: var(--color-text);
+}
+
+.safe-mode-minimal button {
+  min-height: var(--touch-target);
+  border-radius: var(--radius-button);
+  background: var(--color-primary);
+  color: #fff;
 }
 
 .compact-segmented {

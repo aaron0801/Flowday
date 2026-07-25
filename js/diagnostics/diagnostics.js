@@ -1,8 +1,9 @@
 import { friendlyIssueCopy } from "./issue-copy.js";
+import { APP_METADATA } from "../metadata.js";
 
 export const DIAGNOSTICS_STORAGE_KEY = "flowday.diagnostics.v1";
 export const MAX_ISSUES = 100;
-export const APP_VERSION = "0.2.0";
+export const APP_VERSION = APP_METADATA.appVersion;
 
 const runtimeRetryActions = new Map();
 const subscribers = new Set();
@@ -12,6 +13,7 @@ let storageWritable = true;
 let reporting = false;
 let globalCaptureInstalled = false;
 let diagnosticsStorageFailureRecorded = false;
+let retentionDays = 30;
 
 function clone(value) {
   return typeof structuredClone === "function"
@@ -132,6 +134,8 @@ function issueRecord(input = {}) {
     resolvedAt: input.resolvedAt || null,
     count: Math.max(1, Number(input.count) || 1),
     appVersion: String(input.appVersion || APP_VERSION),
+    buildId: String(input.buildId || APP_METADATA.buildId),
+    gitCommit: String(input.gitCommit || APP_METADATA.gitCommit),
     route: String(input.route || currentRoute()),
     displayMode: input.displayMode || currentDisplayMode(),
     viewport: input.viewport || currentViewport(),
@@ -154,9 +158,13 @@ function sortIssues(issues) {
 }
 
 function trimIssues(issues) {
-  if (issues.length <= MAX_ISSUES) return issues;
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  const retained = issues.filter((issue) =>
+    !issue.resolved || !issue.lastOccurredAt || Date.parse(issue.lastOccurredAt) >= cutoff,
+  );
+  if (retained.length <= MAX_ISSUES) return retained;
   const severityRank = { 嚴重: 4, 錯誤: 3, 警告: 2, 提示: 1 };
-  return [...issues]
+  return [...retained]
     .sort((a, b) => {
       const unresolvedDifference = Number(a.resolved) - Number(b.resolved);
       if (unresolvedDifference) return unresolvedDifference;
@@ -229,6 +237,14 @@ function recordDiagnosticsStorageFailure(error) {
   notify("report", issue);
 }
 
+export function configureDiagnostics({ diagnosticRetentionDays } = {}) {
+  const requested = Number(diagnosticRetentionDays);
+  retentionDays = [7, 30, 90].includes(requested) ? requested : 30;
+  if (!storageLoaded) return;
+  memoryIssues = trimIssues(memoryIssues);
+  persistIssues();
+}
+
 export function reportIssue(input = {}) {
   if (reporting) return null;
   reporting = true;
@@ -250,6 +266,9 @@ export function reportIssue(input = {}) {
       existing.reason = incoming.reason;
       existing.recommendation = incoming.recommendation;
       existing.route = incoming.route;
+      existing.appVersion = incoming.appVersion;
+      existing.buildId = incoming.buildId;
+      existing.gitCommit = incoming.gitCommit;
       existing.displayMode = incoming.displayMode;
       existing.viewport = incoming.viewport;
       existing.networkState = incoming.networkState;
@@ -397,6 +416,8 @@ export function issueCopyText(issueOrId, { includeTechnical } = {}) {
       "",
       "技術資訊",
       `App 版本：${issue.appVersion}`,
+      `Build：${issue.buildId}`,
+      `Git Commit：${issue.gitCommit}`,
       `Route：${issue.route}`,
       `模式：${issue.displayMode}`,
       `Viewport：${issue.viewport.width ?? "未知"} × ${issue.viewport.height ?? "未知"}`,
@@ -423,6 +444,9 @@ export function exportDiagnostics({ includeTechnical = true } = {}) {
   return {
     product: "Flowday",
     appVersion: APP_VERSION,
+    buildId: APP_METADATA.buildId,
+    gitCommit: APP_METADATA.gitCommit,
+    cacheVersion: APP_METADATA.serviceWorkerCache,
     exportedAt: nowIso(),
     displayMode: currentDisplayMode(),
     viewport: currentViewport(),
@@ -459,5 +483,6 @@ export function __resetDiagnosticsForTests() {
   reporting = false;
   globalCaptureInstalled = false;
   diagnosticsStorageFailureRecorded = false;
+  retentionDays = 30;
   runtimeRetryActions.clear();
 }

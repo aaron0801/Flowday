@@ -9,8 +9,10 @@ import {
   getIssues,
   reportIssue,
 } from "../diagnostics/diagnostics.js";
+import { runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate, previousRoute } from "../router.js";
+import { getState } from "../state.js";
 import { formatDateTime } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML } from "../utils/dom.js";
 
@@ -135,6 +137,8 @@ export function renderDiagnostics(root) {
       <div class="diagnostics-toolbar">
         <span>${visibleIssues.length} 項</span>
         <div>
+          <button class="text-button" type="button" data-run-health>重新檢查</button>
+          <button class="text-button" type="button" data-diagnostic-info>診斷資訊</button>
           <button class="text-button" type="button" data-export-diagnostics>匯出報告</button>
           ${resolvedCount
             ? raw(html`<button class="text-button" type="button" data-clear-resolved>清除已解決</button>`)
@@ -176,6 +180,15 @@ export function renderDiagnostics(root) {
     renderDiagnostics(root);
   });
   qs("[data-export-diagnostics]", root)?.addEventListener("click", downloadDiagnostics);
+  qs("[data-diagnostic-info]", root)?.addEventListener("click", () => navigate("/diagnostics/info"));
+  qs("[data-run-health]", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "檢查中…";
+    await runSystemHealthCheck({ state: getState() });
+    showToast("系統檢查已完成");
+    renderDiagnostics(root);
+  });
   qs("[data-clear-resolved]", root)?.addEventListener("click", () => {
     openConfirm({
       title: "清除已解決問題？",

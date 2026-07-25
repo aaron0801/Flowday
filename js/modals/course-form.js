@@ -1,5 +1,6 @@
 import { showToast } from "../components/feedback.js";
-import { createCourse, getCourse, updateCourse } from "../state.js";
+import { reportFormValidation, validateCourseValues } from "../diagnostics/validation.js";
+import { createCourse, getCourse, getState, updateCourse } from "../state.js";
 import { html, qs, qsa, raw } from "../utils/dom.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
@@ -13,9 +14,10 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
         <input id="course-name" name="name" value="${course?.name ?? ""}" autocomplete="off" autofocus required />
         <span class="field-error" data-error="name"></span>
       </div>
-      <div class="field">
+      <div class="field" data-field="teacher">
         <label for="course-teacher">老師</label>
         <input id="course-teacher" name="teacher" value="${course?.teacher ?? ""}" autocomplete="off" placeholder="例如：林老師" />
+        <span class="field-error" data-error="teacher"></span>
       </div>
       <fieldset class="field color-field">
         <legend class="field-label">識別色</legend>
@@ -37,18 +39,31 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
   `;
   const sheet = openSheet({ title: course ? "編輯課程" : "新增課程", body, footer });
   const form = qs("#course-form", sheet);
+  const submit = qs("[type='submit']", sheet.parentElement);
+  let submitting = false;
 
   qs("[data-course-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (submitting) return;
     qsa("[data-error]", form).forEach((element) => {
       element.textContent = "";
     });
     const values = Object.fromEntries(new FormData(form).entries());
-    if (!values.name.trim()) {
-      qs("[data-field='name']", form).classList.add("has-error");
-      qs("[data-error='name']", form).textContent = "請輸入課程名稱";
-      qs("[name='name']", form).focus();
+    const validation = validateCourseValues(values, getState().courses, course?.id);
+    if (!validation.valid) {
+      Object.entries(validation.errors).forEach(([name, message]) => {
+        qs(`[data-field='${name}']`, form)?.classList.add("has-error");
+        const error = qs(`[data-error='${name}']`, form);
+        if (error) error.textContent = message;
+      });
+      qs(`[name='${Object.keys(validation.errors)[0]}']`, form)?.focus();
+      reportFormValidation({
+        result: validation,
+        title: course ? "課程編輯頁無法儲存" : "新增課程無法建立",
+        location: course ? `課程 → ${course.name} → 編輯` : "課程 → 新增課程",
+        blockedAction: course ? "儲存課程修改" : "建立課程",
+      });
       return;
     }
     const normalized = {
@@ -56,8 +71,20 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
       name: values.name.trim(),
       teacher: values.teacher.trim() || "尚未設定老師",
     };
+    submitting = true;
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    submit.textContent = course ? "儲存中…" : "建立中…";
     const id = course ? course.id : createCourse(normalized);
-    if (course) updateCourse(course.id, normalized);
+    const saved = course ? updateCourse(course.id, normalized) : Boolean(id);
+    if (!saved) {
+      submitting = false;
+      submit.disabled = false;
+      submit.removeAttribute("aria-busy");
+      submit.textContent = course ? "儲存" : "新增課程";
+      showToast("課程無法儲存，輸入內容已保留");
+      return;
+    }
     closeSheet(() => {
       showToast(course ? "課程已更新" : "課程已新增");
       onSaved?.(id);

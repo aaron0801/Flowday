@@ -1,20 +1,6 @@
 import { reportIssue } from "./diagnostics/diagnostics.js";
-
-const routes = [
-  { name: "quick-paste-confirm", pattern: /^#\/quick-paste\/confirm$/ },
-  { name: "quick-paste", pattern: /^#\/quick-paste$/ },
-  { name: "diagnostics-report", pattern: /^#\/diagnostics\/report$/ },
-  { name: "diagnostic-detail", pattern: /^#\/diagnostics\/([^/]+)$/ },
-  { name: "diagnostics", pattern: /^#\/diagnostics$/ },
-  { name: "assignment-edit", pattern: /^#\/assignments\/([^/]+)\/edit$/ },
-  { name: "completed-assignments", pattern: /^#\/assignments\/completed$/ },
-  { name: "assignment-detail", pattern: /^#\/assignments\/([^/]+)$/ },
-  { name: "course-detail", pattern: /^#\/courses\/([^/]+)$/ },
-  { name: "assignments", pattern: /^#\/assignments$/ },
-  { name: "courses", pattern: /^#\/courses$/ },
-  { name: "settings", pattern: /^#\/settings$/ },
-  { name: "home", pattern: /^#\/?$/ },
-];
+import { markRouteChanged, runStateTransaction } from "./diagnostics/operations.js";
+import { isKnownHash, matchRoute } from "./route-definitions.js";
 
 const scrollPositions = new Map();
 const overlays = [];
@@ -36,11 +22,7 @@ function normalizeHash(path) {
 }
 
 function routeFromHash(hash) {
-  for (const route of routes) {
-    const match = hash.match(route.pattern);
-    if (match) return { name: route.name, id: match[1] ?? null, hash };
-  }
-  return { name: "not-found", id: null, hash };
+  return matchRoute(hash);
 }
 
 function routeState(hash, extra = {}) {
@@ -55,6 +37,7 @@ function routeState(hash, extra = {}) {
 
 function notifyRoute({ restoreScroll = true } = {}) {
   renderedHash = window.location.hash || "#/";
+  markRouteChanged();
   routeListener?.({
     route: routeFromHash(renderedHash),
     scrollY: restoreScroll ? scrollPositions.get(renderedHash) ?? 0 : 0,
@@ -188,6 +171,10 @@ export function currentRoute() {
   return routeFromHash(window.location.hash || "#/");
 }
 
+export function isKnownRoute(hash = window.location.hash || "#/") {
+  return isKnownHash(hash);
+}
+
 export function navigate(path, { replace = false, bypassGuard = false } = {}) {
   const target = normalizeHash(path);
   if (target === (window.location.hash || "#/")) return false;
@@ -212,27 +199,29 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
   if (!bypassGuard && runNavigationGuard(() => navigate(path, { replace, bypassGuard: true }))) {
     return false;
   }
-  try {
-    perform();
-    return true;
-  } catch (error) {
-    reportIssue({
-      type: "route-error",
-      blockedAction: "切換頁面",
-      reason: "瀏覽器無法更新目前的頁面路徑",
-      recommendation: "返回首頁後再試一次。",
-      route: currentRoute().hash,
-      error,
-      technicalSummary: error?.message,
-    });
-    return false;
-  }
+  const result = runStateTransaction({
+    key: `route:navigate:${target}`,
+    label: "切換頁面",
+    issueType: "route-error",
+    location: "Flowday 導覽",
+    blockedAction: "切換頁面",
+    reason: "瀏覽器無法更新目前的頁面路徑",
+    recommendation: "返回首頁後再試一次。",
+    route: currentRoute().hash,
+    routeSensitive: false,
+    execute: () => {
+      perform();
+      return true;
+    },
+  });
+  return result.ok;
 }
 
 export function fallbackRoute(routeName = currentRoute().name) {
+  if (routeName === "safe-mode") return "/";
   if (routeName === "quick-paste-confirm") return "/quick-paste";
   if (routeName === "quick-paste") return "/";
-  if (routeName === "diagnostic-detail" || routeName === "diagnostics-report") return "/diagnostics";
+  if (["diagnostic-detail", "diagnostics-report", "diagnostic-info"].includes(routeName)) return "/diagnostics";
   if (routeName === "diagnostics") return "/settings";
   if (routeName === "assignment-edit") {
     const assignmentId = currentRoute().id;
@@ -266,14 +255,44 @@ export function setNavigationGuard(guard = null) {
 }
 
 export function openOverlay({ dismiss, onRequestClose = null }) {
-  const id = `overlay-${++overlaySequence}`;
-  overlays.push({ id, dismiss, onRequestClose });
-  history.pushState(routeState(renderedHash, { flowdayOverlay: id }), "", window.location.href);
-  return id;
+  if (overlays.length >= 4) {
+    reportIssue({
+      type: "overlay-close-failed",
+      title: "目前無法再開啟新的浮層",
+      location: "目前頁面 → 浮層",
+      blockedAction: "開啟選單或表單",
+      reason: "已有過多浮層同時開啟",
+      recommendation: "先關閉目前浮層，再重新開啟需要的功能。",
+      severity: "警告",
+    });
+    return "";
+  }
+  const result = runStateTransaction({
+    key: `overlay:open:${overlaySequence + 1}`,
+    label: "開啟浮層",
+    issueType: "route-error",
+    location: "目前頁面 → 浮層",
+    blockedAction: "開啟選單或表單",
+    reason: "瀏覽器無法建立浮層的返回紀錄",
+    recommendation: "目前頁面仍可使用；請重新點選一次。",
+    routeSensitive: false,
+    execute: () => {
+      const id = `overlay-${++overlaySequence}`;
+      overlays.push({ id, dismiss, onRequestClose });
+      history.pushState(routeState(renderedHash, { flowdayOverlay: id }), "", window.location.href);
+      return id;
+    },
+    failWhen: (value) => !value,
+  });
+  return result.ok ? result.value : "";
 }
 
 export function hasOverlay() {
   return overlays.length > 0;
+}
+
+export function overlayCount() {
+  return overlays.length;
 }
 
 export function requestCloseOverlay() {
@@ -301,16 +320,23 @@ export function closeOverlay(afterClose = null) {
   }
   forcedOverlayId = top.id;
   afterOverlayClose = afterClose;
-  try {
-    history.back();
-  } catch (error) {
+  const result = runStateTransaction({
+    key: `overlay:close:${top.id}`,
+    label: "關閉浮層",
+    issueType: "overlay-close-failed",
+    location: "目前頁面 → 浮層",
+    blockedAction: "關閉選單或表單",
+    reason: "瀏覽器返回紀錄沒有正常回應",
+    recommendation: "目前內容仍會保留；請再次點選關閉或使用返回。",
+    routeSensitive: false,
+    execute: () => {
+      history.back();
+      return true;
+    },
+  });
+  if (!result.ok) {
     forcedOverlayId = null;
     afterOverlayClose = null;
-    reportIssue({
-      type: "overlay-close-failed",
-      error,
-      technicalSummary: error?.message,
-    });
     return false;
   }
   return true;
@@ -319,7 +345,7 @@ export function closeOverlay(afterClose = null) {
 export function closeAllOverlays(afterClose = null) {
   if (!overlays.length) {
     afterClose?.();
-    return;
+    return true;
   }
-  closeOverlay(() => closeAllOverlays(afterClose));
+  return closeOverlay(() => closeAllOverlays(afterClose));
 }

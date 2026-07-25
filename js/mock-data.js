@@ -205,5 +205,7 @@ export const initialSettings = {
   courseSort: "最需要處理",
   courseViewMode: "detailed",
   preserveAssignmentFilters: false,
+  showOperationErrors: true,
+  diagnosticRetentionDays: 30,
   pinnedCourseIds: [],
 };

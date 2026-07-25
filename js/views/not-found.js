@@ -1,6 +1,17 @@
 import { html, setHTML } from "../utils/dom.js";
+import { reportIssue } from "../diagnostics/diagnostics.js";
 
 export function renderNotFound(root) {
+  reportIssue({
+    type: "route-error",
+    fingerprint: "route:not-found",
+    title: "目前頁面不存在",
+    location: "Flowday 導覽",
+    blockedAction: "開啟指定頁面",
+    reason: "網址路徑無法對應到 Flowday 頁面",
+    recommendation: "返回首頁後重新選擇功能。",
+    severity: "警告",
+  });
   setHTML(
     root,
     html`

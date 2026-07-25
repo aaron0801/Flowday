@@ -1,0 +1,493 @@
+import { APP_METADATA } from "../metadata.js";
+import { REQUIRED_ROUTE_NAMES, ROUTES } from "../route-definitions.js";
+import {
+  DIAGNOSTICS_STORAGE_KEY,
+  diagnosticsSummary,
+  getIssues,
+  reportIssue,
+  resolveIssue,
+} from "./diagnostics.js";
+
+export const HEALTH_STORAGE_KEY = "flowday.health.v1";
+
+let lastResult = null;
+let checking = false;
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function check(id, ok, severity, title, details, recommendation) {
+  return { id, ok: Boolean(ok), severity, title, details, recommendation };
+}
+
+function isValidDateTime(value) {
+  if (!value) return true;
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(String(value))) return false;
+  const [datePart, timePart = "12:00"] = String(value).split("T");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const [hour, minute] = timePart.split(":").map(Number);
+  const date = new Date(year, month - 1, day, hour, minute);
+  return date.getFullYear() === year
+    && date.getMonth() === month - 1
+    && date.getDate() === day
+    && date.getHours() === hour
+    && date.getMinutes() === minute;
+}
+
+function duplicateIds(state) {
+  const seen = new Set();
+  const duplicates = new Set();
+  ["courses", "assignments", "tasks", "deliverables", "requirements", "gradingCriteria", "resources"]
+    .forEach((name) => {
+      (state[name] ?? []).forEach((item) => {
+        if (!item?.id) return;
+        if (seen.has(item.id)) duplicates.add(item.id);
+        seen.add(item.id);
+      });
+    });
+  return [...duplicates];
+}
+
+function stateChecks(state = {}) {
+  const collections = [
+    "courses",
+    "assignments",
+    "tasks",
+    "deliverables",
+    "requirements",
+    "gradingCriteria",
+    "resources",
+  ];
+  const results = [];
+  const routeNames = new Set(ROUTES.map((route) => route.name));
+  const missingRoutes = REQUIRED_ROUTE_NAMES.filter((name) => !routeNames.has(name));
+  results.push(check(
+    "router-routes",
+    missingRoutes.length === 0,
+    "嚴重",
+    "主要頁面路由不完整",
+    missingRoutes.length ? `缺少：${missingRoutes.join("、")}` : "主要頁面路由皆已註冊",
+    "重新載入 App Shell；若仍發生，請進入安全模式。",
+  ));
+  const invalidCollections = collections.filter((name) => !Array.isArray(state[name]));
+  results.push(check(
+    "state-schema",
+    invalidCollections.length === 0,
+    "嚴重",
+    "中央資料結構不完整",
+    invalidCollections.length ? `缺少：${invalidCollections.join("、")}` : "主要資料集合皆可讀取",
+    "重新載入 App Shell；若仍發生，請匯出診斷報告。",
+  ));
+  if (invalidCollections.length) return results;
+
+  const courses = new Set(state.courses.map((course) => course.id));
+  const assignments = new Map(state.assignments.map((assignment) => [assignment.id, assignment]));
+  const orphanAssignments = state.assignments.filter((assignment) => !courses.has(assignment.courseId));
+  results.push(check(
+    "assignment-course-relation",
+    orphanAssignments.length === 0,
+    "錯誤",
+    "部分作業找不到所屬課程",
+    `${orphanAssignments.length} 份作業需要重新確認課程`,
+    "開啟問題詳情後返回作業列表，重新選擇課程。",
+  ));
+
+  const ownedNames = ["tasks", "deliverables", "requirements", "gradingCriteria", "resources"];
+  const orphans = ownedNames.flatMap((name) =>
+    state[name].filter((item) => !assignments.has(item.assignmentId)).map((item) => ({ name, item })),
+  );
+  results.push(check(
+    "owned-item-relation",
+    orphans.length === 0,
+    "錯誤",
+    "部分作業項目失去關聯",
+    `${orphans.length} 個項目找不到原作業`,
+    "保留目前資料並匯出診斷報告，不要清除作業。",
+  ));
+
+  const tasks = new Map(state.tasks.map((task) => [task.id, task]));
+  const invalidNextTasks = state.assignments.filter((assignment) => {
+    if (!assignment.nextStepId) return false;
+    const task = tasks.get(assignment.nextStepId);
+    return !task || task.assignmentId !== assignment.id;
+  });
+  results.push(check(
+    "next-task-relation",
+    invalidNextTasks.length === 0,
+    "警告",
+    "部分作業的下一步已不存在",
+    `${invalidNextTasks.length} 份作業需要重新選擇下一步`,
+    "進入作業詳情，重新設定下一步。",
+  ));
+
+  const invalidDates = [
+    ...state.assignments
+      .filter((assignment) => !isValidDateTime(assignment.dueAt))
+      .map((assignment) => assignment.id),
+    ...state.tasks
+      .filter((task) => task.scheduledDate && !isValidDateTime(task.scheduledDate))
+      .map((task) => task.id),
+  ];
+  results.push(check(
+    "date-validity",
+    invalidDates.length === 0,
+    "錯誤",
+    "部分日期格式無法使用",
+    `${invalidDates.length} 個日期需要重新設定`,
+    "開啟相關作業，重新選擇截止日期或安排日期。",
+  ));
+
+  const contradictions = state.assignments.filter((assignment) => {
+    const items = [
+      ...state.tasks.filter((task) => task.assignmentId === assignment.id),
+      ...state.deliverables.filter((item) => item.assignmentId === assignment.id),
+    ];
+    const allDone = items.length > 0 && items.every((item) => item.done);
+    return Boolean(assignment.completedAt) && items.length > 0 && !allDone;
+  });
+  results.push(check(
+    "completion-consistency",
+    contradictions.length === 0,
+    "警告",
+    "完成狀態與項目進度不同",
+    `${contradictions.length} 份作業已標記完成，但仍有未勾選項目`,
+    "這不會自動改動資料；可重新開啟作業確認項目狀態。",
+  ));
+
+  const duplicates = duplicateIds(state);
+  results.push(check(
+    "duplicate-ids",
+    duplicates.length === 0,
+    "嚴重",
+    "資料識別碼發生重複",
+    `${duplicates.length} 個識別碼重複`,
+    "請先匯出診斷報告並保留目前資料，不要重複建立內容。",
+  ));
+
+  const preferences = state.preferences ?? {};
+  const preferenceValid = ["auto", "light", "dark"].includes(preferences.theme)
+    && ["detailed", "compact"].includes(preferences.assignmentViewMode)
+    && ["detailed", "compact"].includes(preferences.courseViewMode)
+    && typeof preferences.preserveAssignmentFilters === "boolean";
+  results.push(check(
+    "preference-schema",
+    preferenceValid,
+    "警告",
+    "部分顯示偏好需要修復",
+    preferenceValid ? "偏好格式正確" : "主題或顯示模式格式不正確",
+    "Flowday 可保留稱呼與資料，只重設顯示偏好。",
+  ));
+  return results;
+}
+
+function browserChecks(environment = {}) {
+  const win = environment.window ?? globalThis.window;
+  const doc = environment.document ?? globalThis.document;
+  if (!win || !doc) return [];
+  const results = [];
+  const requiredIds = ["app", "sheet-root", "toast-root"];
+  const missingDom = requiredIds.filter((id) => !doc.getElementById(id));
+  results.push(check(
+    "required-dom",
+    missingDom.length === 0,
+    "嚴重",
+    "頁面必要元件未載入",
+    missingDom.length ? `缺少：${missingDom.join("、")}` : "必要頁面元件皆存在",
+    "重新載入 App Shell。",
+  ));
+
+  const ids = [...doc.querySelectorAll("[id]")].map((element) => element.id).filter(Boolean);
+  const duplicateDomIds = ids.filter((id, index) => ids.indexOf(id) !== index);
+  results.push(check(
+    "duplicate-dom-ids",
+    duplicateDomIds.length === 0,
+    "警告",
+    "頁面元件名稱發生重複",
+    `${new Set(duplicateDomIds).size} 個 DOM ID 重複`,
+    "重新進入目前頁面；若仍發生，請保留診斷報告。",
+  ));
+
+  const overflow = (doc.documentElement?.scrollWidth ?? 0) > (win.innerWidth ?? 0) + 1;
+  results.push(check(
+    "horizontal-overflow",
+    !overflow,
+    "警告",
+    "頁面出現水平溢位",
+    overflow ? "內容寬度超過目前 iPhone 畫面" : "頁面寬度正常",
+    "切回直向並重新進入此頁；若仍發生，請回報目前頁面。",
+  ));
+
+  const bottomNav = doc.querySelector(".bottom-nav");
+  const safeAreaApplied = !bottomNav
+    || String(win.getComputedStyle?.(bottomNav)?.paddingBottom ?? "").trim() !== "0px";
+  results.push(check(
+    "bottom-safe-area",
+    safeAreaApplied,
+    "警告",
+    "底部安全區可能未套用",
+    safeAreaApplied ? "底部導覽保有安全距離" : "底部導覽未偵測到安全距離",
+    "在 standalone PWA 檢查 Home Indicator 是否遮住按鈕。",
+  ));
+
+  const inaccessibleButtons = [...doc.querySelectorAll("button")].filter((button) =>
+    !String(button.getAttribute("aria-label") || button.textContent || "").trim(),
+  );
+  results.push(check(
+    "button-contract",
+    inaccessibleButtons.length === 0,
+    "警告",
+    "部分按鈕缺少可操作名稱",
+    `${inaccessibleButtons.length} 個按鈕無法由 VoiceOver 清楚辨識`,
+    "重新進入目前頁面；若仍發生，請回報按鈕所在位置。",
+  ));
+
+  let storageWritable = true;
+  try {
+    const key = "flowday.health.storage-probe";
+    win.localStorage.setItem(key, "1");
+    storageWritable = win.localStorage.getItem(key) === "1";
+    win.localStorage.removeItem(key);
+  } catch {
+    storageWritable = false;
+  }
+  results.push(check(
+    "local-storage",
+    storageWritable,
+    "警告",
+    "裝置偏好無法正常保存",
+    storageWritable ? "localStorage 可讀寫" : "Safari 阻止或無法完成儲存",
+    "確認 Safari 網站資料設定與可用空間。",
+  ));
+
+  let diagnosticsReadable = true;
+  try {
+    const serialized = win.localStorage.getItem(DIAGNOSTICS_STORAGE_KEY);
+    if (serialized) {
+      const parsed = JSON.parse(serialized);
+      diagnosticsReadable = Array.isArray(parsed?.issues);
+    }
+  } catch {
+    diagnosticsReadable = false;
+  }
+  results.push(check(
+    "diagnostics-storage",
+    diagnosticsReadable,
+    "警告",
+    "問題中心紀錄無法讀取",
+    diagnosticsReadable ? "問題中心資料格式正常" : "問題中心資料損壞或儲存不可用",
+    "目前問題仍會保留在本次開啟期間；可匯出診斷報告後重新載入。",
+  ));
+  return results;
+}
+
+function statusFor(results) {
+  const failures = results.filter((result) => !result.ok);
+  if (failures.some((result) => ["嚴重", "錯誤"].includes(result.severity))) return "發現問題";
+  if (failures.length) return "需要注意";
+  return "正常";
+}
+
+function persistResult(result, environment = {}) {
+  lastResult = result;
+  const win = environment.window ?? globalThis.window;
+  try {
+    win?.localStorage?.setItem(HEALTH_STORAGE_KEY, JSON.stringify(result));
+  } catch {
+    // 健康檢查結果仍保留在本次記憶體，不可遞迴回報。
+  }
+}
+
+function syncHealthIssues(results) {
+  const existing = getIssues();
+  results.forEach((result) => {
+    const fingerprint = `health:${result.id}`;
+    const previous = existing.find((issue) => issue.fingerprint === fingerprint);
+    if (result.ok) {
+      if (previous && !previous.resolved) resolveIssue(previous.id, true);
+      return;
+    }
+    reportIssue({
+      type: "health-check",
+      fingerprint,
+      title: result.title,
+      location: "設定 → 系統與診斷 → 系統檢查",
+      blockedAction: "確認 Flowday 系統狀態",
+      reason: result.details,
+      recommendation: result.recommendation,
+      severity: result.severity,
+      technicalSummary: `Health check failed: ${result.id}`,
+    });
+  });
+}
+
+async function assetChecks(environment = {}) {
+  const fetcher = environment.fetch ?? globalThis.fetch;
+  if (typeof fetcher !== "function" || environment.skipNetwork === true) return [];
+  const assets = [
+    ["manifest", "./manifest.webmanifest", "Manifest"],
+    ["offline-page", "./offline.html", "離線頁"],
+    ["icon-192", "./icons/flowday-icon-192.png", "192 圖示"],
+    ["icon-512", "./icons/flowday-icon-512.png", "512 圖示"],
+    ["apple-icon", "./icons/apple-touch-icon.png", "Apple Touch Icon"],
+  ];
+  const checks = await Promise.all(assets.map(async ([id, path, label]) => {
+    try {
+      const response = await fetcher(path, { cache: "no-store" });
+      return check(
+        id,
+        response.ok,
+        "錯誤",
+        `${label}無法載入`,
+        response.ok ? `${label}可正常讀取` : `${label}回應 ${response.status}`,
+        "重新載入 App Shell；若仍發生，請檢查目前版本快取。",
+      );
+    } catch {
+      return check(
+        id,
+        false,
+        "警告",
+        `${label}暫時無法確認`,
+        "目前離線或資源請求失敗",
+        "恢復網路後重新執行系統檢查。",
+      );
+    }
+  }));
+
+  try {
+    const manifestResponse = await fetcher("./manifest.webmanifest", { cache: "no-store" });
+    const manifest = manifestResponse.ok ? await manifestResponse.clone().json() : null;
+    checks.push(check(
+      "manifest-config",
+      manifest?.start_url === "./#/" && manifest?.scope === "./",
+      "錯誤",
+      "PWA 啟動路徑不正確",
+      manifest ? `start_url ${manifest.start_url}，scope ${manifest.scope}` : "Manifest 無法解析",
+      "重新載入 App Shell；不要清除作業資料。",
+    ));
+  } catch {
+    checks.push(check(
+      "manifest-config",
+      false,
+      "警告",
+      "PWA 啟動設定暫時無法確認",
+      "目前無法讀取 Manifest 內容",
+      "恢復網路後重新執行系統檢查。",
+    ));
+  }
+
+  try {
+    const workerResponse = await fetcher("./service-worker.js", { cache: "no-store" });
+    const workerText = workerResponse.ok ? await workerResponse.text() : "";
+    const hasAppShell = [
+      "./index.html",
+      "./offline.html",
+      "./js/app.js",
+      "./js/views/safe-mode.js",
+    ].every((path) => workerText.includes(path));
+    checks.push(check(
+      "service-worker-version",
+      workerText.includes(APP_METADATA.serviceWorkerCache),
+      "錯誤",
+      "Service Worker 與目前版本不一致",
+      workerText ? "快取名稱與 App metadata 不一致" : "Service Worker 無法讀取",
+      "重新載入 App Shell；如仍顯示舊版，關閉 PWA 後重新開啟。",
+    ));
+    checks.push(check(
+      "app-shell",
+      hasAppShell,
+      "錯誤",
+      "離線 App Shell 不完整",
+      hasAppShell ? "主要離線資源已列入快取" : "Service Worker 缺少必要 App Shell 路徑",
+      "重新載入 App Shell；若仍發生，請匯出診斷報告。",
+    ));
+  } catch {
+    checks.push(check(
+      "service-worker-version",
+      false,
+      "警告",
+      "Service Worker 版本暫時無法確認",
+      "目前離線或 Service Worker 請求失敗",
+      "恢復網路後重新執行系統檢查。",
+    ));
+  }
+
+  const win = environment.window ?? globalThis.window;
+  checks.push(check(
+    "service-worker-support",
+    !win?.isSecureContext || "serviceWorker" in (win.navigator ?? {}),
+    "警告",
+    "Service Worker 無法使用",
+    win?.isSecureContext ? "安全環境中找不到 Service Worker 支援" : "目前非 HTTPS，僅能檢查 Safari UI",
+    win?.isSecureContext ? "重新載入 App Shell。" : "使用 HTTPS 測試 standalone PWA。",
+  ));
+  return checks;
+}
+
+export async function runSystemHealthCheck({
+  state = {},
+  environment = {},
+  report = true,
+} = {}) {
+  if (checking) return lastResult ?? {
+    status: "需要注意",
+    checkedAt: null,
+    checks: [],
+    summary: { passed: 0, warning: 0, error: 0 },
+  };
+  checking = true;
+  try {
+    const checks = [
+      ...stateChecks(state),
+      ...browserChecks(environment),
+      ...await assetChecks(environment),
+    ];
+    const failures = checks.filter((item) => !item.ok);
+    const result = {
+      status: statusFor(checks),
+      checkedAt: nowIso(),
+      appVersion: APP_METADATA.appVersion,
+      buildId: APP_METADATA.buildId,
+      checks,
+      summary: {
+        passed: checks.length - failures.length,
+        warning: failures.filter((item) => item.severity === "警告").length,
+        error: failures.filter((item) => ["錯誤", "嚴重"].includes(item.severity)).length,
+      },
+    };
+    persistResult(result, environment);
+    if (report) syncHealthIssues(checks);
+    return result;
+  } finally {
+    checking = false;
+  }
+}
+
+export function getLastHealthResult(environment = {}) {
+  if (lastResult) return lastResult;
+  const win = environment.window ?? globalThis.window;
+  try {
+    const parsed = JSON.parse(win?.localStorage?.getItem(HEALTH_STORAGE_KEY) || "null");
+    if (parsed?.status && Array.isArray(parsed.checks)) lastResult = parsed;
+  } catch {
+    lastResult = null;
+  }
+  return lastResult;
+}
+
+export function healthSummary() {
+  const health = getLastHealthResult();
+  const diagnostics = diagnosticsSummary();
+  return {
+    status: health?.status ?? diagnostics.status,
+    checkedAt: health?.checkedAt ?? null,
+    passed: health?.summary?.passed ?? 0,
+    warning: health?.summary?.warning ?? 0,
+    error: health?.summary?.error ?? 0,
+  };
+}
+
+export function __resetHealthCheckForTests() {
+  lastResult = null;
+  checking = false;
+}

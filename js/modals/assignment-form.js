@@ -1,5 +1,10 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows } from "../components/ui.js";
+import {
+  FORM_LIMITS,
+  reportFormValidation,
+  validateAssignmentValues,
+} from "../diagnostics/validation.js";
 import { navigate } from "../router.js";
 import { createAssignment, getCourse, getState } from "../state.js";
 import { localDateKey } from "../utils/date.js";
@@ -30,8 +35,10 @@ export function openAssignmentForm({
     <form id="assignment-form" class="form-grid quick-assignment-form" novalidate>
       <div class="field" data-field="title">
         <label for="assignment-title">作業名稱</label>
-        <input id="assignment-title" name="title" autocomplete="off" autofocus required />
+        <input id="assignment-title" name="title" maxlength="${FORM_LIMITS.assignmentTitle}" autocomplete="off" autofocus required />
         <span class="field-error" data-error="title"></span>
+        <span class="field-hint" data-count="title">0／${FORM_LIMITS.assignmentTitle}</span>
+        <span class="field-warning" data-warning="title"></span>
       </div>
 
       <div class="field" data-field="courseId">
@@ -98,6 +105,10 @@ export function openAssignmentForm({
     field?.classList.remove("has-error");
     const error = field?.querySelector(".field-error");
     if (error) error.textContent = "";
+    if (event.target.name === "title") {
+      qs("[data-count='title']", form).textContent =
+        `${event.target.value.length}／${FORM_LIMITS.assignmentTitle}`;
+    }
   });
   qs("[data-form-cancel]", sheet.parentElement).addEventListener("click", requestClose);
   qs("[data-open-course-picker]", form).addEventListener("click", () => {
@@ -124,10 +135,12 @@ export function openAssignmentForm({
     });
 
     const values = valuesFromForm(form);
-    const errors = {};
-    if (!values.title.trim()) errors.title = "請輸入作業名稱";
-    if (!values.courseId) errors.courseId = courses.length ? "請選擇課程" : "請先建立一門課程";
-    if (!values.dueDate) errors.dueDate = "請選擇截止日期";
+    const validation = validateAssignmentValues(values, {
+      courses: getState().courses,
+      assignments: getState().assignments,
+    });
+    const { errors } = validation;
+    qs("[data-warning='title']", form).textContent = validation.warnings.title || "";
 
     if (Object.keys(errors).length) {
       Object.entries(errors).forEach(([name, message]) => {
@@ -136,6 +149,12 @@ export function openAssignmentForm({
         if (error) error.textContent = message;
       });
       qs(`[name="${Object.keys(errors)[0]}"]`, form)?.focus();
+      reportFormValidation({
+        result: validation,
+        title: "新增作業無法建立",
+        location: "作業 → 快速新增",
+        blockedAction: "建立作業",
+      });
       return;
     }
 

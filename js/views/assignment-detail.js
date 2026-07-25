@@ -8,6 +8,7 @@ import {
   statusClass,
   statusLabel,
 } from "../components/ui.js";
+import { guardEntity } from "../diagnostics/operations.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { openTaskActions } from "../modals/task-actions.js";
 import { navigate } from "../router.js";
@@ -86,7 +87,12 @@ function deliveryRowsMarkup(items, assignment) {
 
 export function renderAssignmentDetail(root, assignmentId) {
   const assignment = getAssignment(assignmentId);
-  if (!assignment) {
+  if (!guardEntity(assignment, {
+    entityType: "作業",
+    location: "作業詳情",
+    blockedAction: "查看作業內容",
+    fallback: "返回作業列表重新選擇；這可能是已刪除作業的舊連結。",
+  })) {
     navigate("/assignments", { replace: true, bypassGuard: true });
     return;
   }

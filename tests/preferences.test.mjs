@@ -49,6 +49,8 @@ test("只持久化裝置偏好，不持久化作業資料", () => {
     courseSort: "最近到期",
     courseViewMode: "compact",
     preserveAssignmentFilters: true,
+    showOperationErrors: true,
+    diagnosticRetentionDays: 30,
     pinnedCourseIds: ["course-a"],
   });
   delete globalThis.window;
@@ -65,6 +67,8 @@ test("重新載入偏好可取得相同值", () => {
     courseSort: "最需要處理",
     courseViewMode: "detailed",
     preserveAssignmentFilters: false,
+    showOperationErrors: true,
+    diagnosticRetentionDays: 30,
     pinnedCourseIds: [],
   });
   assert.deepEqual(loadPreferences(), {
@@ -76,6 +80,8 @@ test("重新載入偏好可取得相同值", () => {
     courseSort: "最需要處理",
     courseViewMode: "detailed",
     preserveAssignmentFilters: false,
+    showOperationErrors: true,
+    diagnosticRetentionDays: 30,
     pinnedCourseIds: [],
   });
   delete globalThis.window;
@@ -92,6 +98,8 @@ test("舊版偏好會補上兩種顯示模式且保留既有設定", () => {
   assert.equal(migrated.courseSort, "最近到期");
   assert.equal(migrated.assignmentViewMode, "detailed");
   assert.equal(migrated.courseViewMode, "detailed");
+  assert.equal(migrated.showOperationErrors, true);
+  assert.equal(migrated.diagnosticRetentionDays, 30);
 });
 
 test("損毀偏好會安全回退", () => {
