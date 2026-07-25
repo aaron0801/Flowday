@@ -1,7 +1,7 @@
 import { showToast } from "./components/feedback.js";
 import { hydrateIcons } from "./components/icons.js";
 import { back, currentRoute, initRouter, navigate, setNavigationGuard } from "./router.js";
-import { getState } from "./state.js";
+import { getState, prepareAssignmentListForRoute } from "./state.js";
 import { qs } from "./utils/dom.js";
 import { applyTheme } from "./utils/theme.js";
 import { initViewportSupport } from "./utils/viewport.js";
@@ -17,8 +17,11 @@ import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.j
 import { renderSettings } from "./views/settings.js";
 
 const app = qs("#app");
+let renderedRouteName = currentRoute().name;
 
 function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
+  prepareAssignmentListForRoute(renderedRouteName, route.name);
+  renderedRouteName = route.name;
   setNavigationGuard(null);
   const renderers = {
     home: () => renderHome(app),

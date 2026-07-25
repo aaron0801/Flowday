@@ -121,7 +121,9 @@ export function renderAssignmentDetail(root, assignmentId) {
           </div>
           <div class="detail-progress">
             ${progressMarkup(assignment.progress)}
-            <strong>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</strong>
+            ${assignment.progressLabel
+              ? raw(html`<strong>${assignment.progressLabel}</strong>`)
+              : ""}
           </div>
         </section>
 

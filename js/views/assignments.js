@@ -1,4 +1,5 @@
 import { icon } from "../components/icons.js";
+import { showToast } from "../components/feedback.js";
 import { assignmentCard, emptyState, pageHeader } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
@@ -6,94 +7,128 @@ import { openCoursePicker } from "../modals/course-picker.js";
 import { openRescheduleSheet } from "../modals/reschedule.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { getCourse, getState, selectCompletedAssignments, updateUi } from "../state.js";
-import { getDayDistance } from "../utils/date.js";
+import {
+  clearAssignmentAdvancedFilter,
+  clearAssignmentAdvancedFilters,
+  consumeAssignmentFilterRestoreNotice,
+  getCourse,
+  resetAssignmentListFilters,
+  selectAssignmentList,
+  selectCompletedAssignments,
+  setAssignmentAdvancedFilters,
+  setAssignmentSearchOpen,
+  setAssignmentSearchQuery,
+  setAssignmentSort,
+  setAssignmentStatusFilter,
+} from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
 let isComposing = false;
 
 function listState() {
-  return getState().ui.assignmentList;
+  return selectAssignmentList();
 }
 
 export function setAssignmentFilter(filter) {
-  updateUi("assignmentList", {
-    filter: ["未開始", "進行中"].includes(filter) ? filter : "全部",
-    overdueOnly: filter === "已逾期",
+  setAssignmentStatusFilter(["未開始", "進行中"].includes(filter) ? filter : "全部");
+  if (filter === "已逾期") setAssignmentAdvancedFilters({ overdueOnly: true });
+}
+
+function emptyResultsMarkup(result) {
+  const filterLabels = result.activeAdvancedFilters.map((item) => item.label).join("、");
+  if (result.emptyReason === "no-assignments") {
+    return emptyState({
+      title: "還沒有作業",
+      description: "新增一份作業，開始安排接下來的進度。",
+      actionLabel: "新增作業",
+      action: "add-assignment",
+    });
+  }
+  if (result.emptyReason === "not-started") {
+    return emptyState({
+      title: "沒有未開始的作業",
+      description: "所有作業都已經開始處理。",
+      actionLabel: "查看全部作業",
+      action: "view-all-assignments",
+    });
+  }
+  if (result.emptyReason === "in-progress") {
+    return emptyState({
+      title: "目前沒有進行中的作業",
+      description: "可以從未開始作業中選一份開始。",
+      actionLabel: "查看未開始作業",
+      action: "view-not-started",
+    });
+  }
+  if (result.emptyReason === "search-and-advanced") {
+    return emptyState({
+      title: `找不到「${result.searchQuery.trim()}」相關作業`,
+      description: `目前同時套用：${filterLabels}`,
+      actions: [
+        { label: "清除搜尋", action: "clear-search-results" },
+        { label: "清除篩選", action: "clear-advanced-filters" },
+        { label: "全部重設", action: "reset-all-filters" },
+      ],
+    });
+  }
+  if (result.emptyReason === "search") {
+    return emptyState({
+      title: `找不到「${result.searchQuery.trim()}」相關作業`,
+      description: "主狀態與進階篩選會保留。",
+      actionLabel: "清除搜尋",
+      action: "clear-search-results",
+    });
+  }
+  if (result.emptyReason === "advanced") {
+    return emptyState({
+      title: "沒有符合目前條件的作業",
+      description: filterLabels || "請調整進階篩選條件。",
+      actionLabel: "清除全部條件",
+      action: "clear-advanced-filters",
+    });
+  }
+  return emptyState({
+    title: "目前沒有符合條件的作業",
+    description: "切回全部作業後再試一次。",
+    actionLabel: "查看全部作業",
+    action: "view-all-assignments",
   });
 }
 
-function matchesFilters(assignment, state) {
-  if (assignment.status === "已完成") return false;
-  if (["未開始", "進行中"].includes(state.filter) && assignment.status !== state.filter) {
-    return false;
-  }
-  if (state.overdueOnly && !(getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成")) {
-    return false;
-  }
-  if (state.highPriorityOnly && assignment.priority !== "高") return false;
-  if (state.courseId && assignment.courseId !== state.courseId) return false;
-  return true;
-}
-
-function sortAssignments(assignments, sort) {
-  const priority = { 高: 0, 中: 1, 低: 2 };
-  return [...assignments].sort((a, b) => {
-    if (sort === "最近建立") return b.createdAt.localeCompare(a.createdAt);
-    if (sort === "優先度") {
-      return priority[a.priority] - priority[b.priority] || a.dueAt.localeCompare(b.dueAt);
-    }
-    if (sort === "完成進度") return b.progress - a.progress;
-    return a.dueAt.localeCompare(b.dueAt);
-  });
-}
-
-function filteredAssignments() {
-  const state = listState();
-  const query = state.query.trim().toLocaleLowerCase("zh-Hant");
-  return sortAssignments(
-    getState().assignments.filter((assignment) => {
-      const course = getCourse(assignment.courseId);
-      const matchesQuery =
-        !query ||
-        `${assignment.title} ${course?.name ?? ""}`.toLocaleLowerCase("zh-Hant").includes(query);
-      return matchesQuery && matchesFilters(assignment, state);
-    }),
-    state.sort,
-  );
-}
-
-function resultsMarkup(assignments) {
-  const hasAssignments = getState().assignments.some((assignment) => assignment.status !== "已完成");
-  return assignments.length
+function resultsMarkup(result) {
+  return result.assignments.length
     ? raw(html`
-        <div class="assignment-grid stack">
-          ${assignments.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
+        <div class="assignment-grid stack view-detailed">
+          ${result.assignments.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
         </div>
       `)
-    : emptyState({
-        title: hasAssignments ? "找不到符合條件的作業" : "目前沒有作業",
-        description: hasAssignments
-          ? "調整搜尋或篩選條件後再試一次。"
-          : "新增一份作業，開始安排接下來的進度。",
-        actionLabel: hasAssignments ? "清除篩選" : "新增作業",
-        action: hasAssignments ? "clear-filters" : "add-assignment",
-      });
+    : emptyResultsMarkup(result);
 }
 
 function bindResultActions(resultRoot, pageRoot) {
-  qs("[data-action='clear-filters']", resultRoot)?.addEventListener("click", () => {
+  qs("[data-action='view-all-assignments']", resultRoot)?.addEventListener("click", () => {
+    setAssignmentStatusFilter("全部");
+    updateAssignmentPage(pageRoot);
+  });
+  qs("[data-action='view-not-started']", resultRoot)?.addEventListener("click", () => {
+    setAssignmentStatusFilter("未開始");
+    updateAssignmentPage(pageRoot);
+  });
+  qs("[data-action='clear-search-results']", resultRoot)?.addEventListener("click", () => {
     const field = qs("[data-assignment-search]", pageRoot);
-    updateUi("assignmentList", {
-      query: "",
-      filter: "全部",
-      courseId: "",
-      overdueOnly: false,
-      highPriorityOnly: false,
-    });
     if (field) field.value = "";
-    updateAssignmentResults(pageRoot);
-    updateFilterButtons(pageRoot);
+    setAssignmentSearchQuery("");
+    updateAssignmentPage(pageRoot);
+  });
+  qs("[data-action='clear-advanced-filters']", resultRoot)?.addEventListener("click", () => {
+    clearAssignmentAdvancedFilters();
+    updateAssignmentPage(pageRoot);
+  });
+  qs("[data-action='reset-all-filters']", resultRoot)?.addEventListener("click", () => {
+    const field = qs("[data-assignment-search]", pageRoot);
+    if (field) field.value = "";
+    resetAssignmentListFilters();
+    updateAssignmentPage(pageRoot);
   });
   qs("[data-action='add-assignment']", resultRoot)?.addEventListener("click", () =>
     openAssignmentForm({ onSaved: (id) => navigate(`/assignments/${id}`) }),
@@ -111,32 +146,94 @@ function bindResultActions(resultRoot, pageRoot) {
 }
 
 function updateAssignmentResults(root) {
-  const assignments = filteredAssignments();
+  const result = selectAssignmentList();
   const results = qs("[data-assignment-results]", root);
   if (!results) return;
-  setHTML(results, html`${resultsMarkup(assignments)}`);
-  qs("[data-assignment-count]", root).textContent = `${assignments.length} 份作業`;
+  setHTML(results, html`${resultsMarkup(result)}`);
+  qs("[data-assignment-count]", root).textContent = result.countLabel;
   bindResultActions(results, root);
 }
 
 function updateFilterButtons(root) {
   const state = listState();
   root.querySelectorAll("[data-filter]").forEach((button) => {
-    const active = button.dataset.filter === state.filter;
+    const active = button.dataset.filter === state.statusFilter;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-pressed", String(active));
   });
   const advanced = qs("[data-action='advanced-filter']", root);
-  advanced?.classList.toggle("has-active-filter", Boolean(
-    state.overdueOnly || state.highPriorityOnly || state.courseId,
-  ));
-  const reschedule = qs("[data-action='reschedule-filtered']", root);
-  if (reschedule) reschedule.hidden = !state.overdueOnly;
+  if (advanced) {
+    advanced.classList.toggle("has-active-filter", state.advancedFilterCount > 0);
+    advanced.textContent = state.advancedFilterCount
+      ? `篩選 ${state.advancedFilterCount}`
+      : "篩選";
+    advanced.setAttribute(
+      "aria-label",
+      state.advancedFilterCount
+        ? `篩選，已啟用 ${state.advancedFilterCount} 個進階條件`
+        : "篩選作業",
+    );
+  }
+}
+
+function activeFilterMarkup(result) {
+  if (!result.activeAdvancedFilters.length) return "";
+  return raw(html`
+    <div class="active-filter-list" aria-label="已套用的進階篩選">
+      ${result.activeAdvancedFilters.map((filter) => raw(html`
+        <button
+          class="active-filter-chip"
+          type="button"
+          data-remove-advanced-filter="${filter.key}"
+          aria-label="${filter.ariaLabel}"
+        >
+          <span>${filter.label}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      `))}
+      <button class="active-filter-clear" type="button" data-clear-advanced-filters>
+        清除全部
+      </button>
+      ${result.advancedFilters.overdueOnly
+        ? raw(html`
+            <button class="active-filter-clear" type="button" data-action="reschedule-filtered">
+              重新安排
+            </button>
+          `)
+        : ""}
+    </div>
+  `);
+}
+
+function updateActiveFilterRow(root) {
+  const result = selectAssignmentList();
+  const row = qs("[data-active-filter-row]", root);
+  if (!row) return;
+  setHTML(row, html`${activeFilterMarkup(result)}`);
+  row.hidden = !result.activeAdvancedFilters.length;
+  row.querySelectorAll("[data-remove-advanced-filter]").forEach((button) => {
+    button.addEventListener("click", () => {
+      clearAssignmentAdvancedFilter(button.dataset.removeAdvancedFilter);
+      updateAssignmentPage(root);
+    });
+  });
+  qs("[data-clear-advanced-filters]", row)?.addEventListener("click", () => {
+    clearAssignmentAdvancedFilters();
+    updateAssignmentPage(root);
+  });
+  qs("[data-action='reschedule-filtered']", row)?.addEventListener("click", () =>
+    openRescheduleSheet(() => updateAssignmentPage(root)),
+  );
+}
+
+function updateAssignmentPage(root) {
+  updateFilterButtons(root);
+  updateActiveFilterRow(root);
+  updateAssignmentResults(root);
 }
 
 export function renderAssignments(root) {
   const state = listState();
-  const assignments = filteredAssignments();
   const filters = ["全部", "未開始", "進行中"];
   const completedCount = selectCompletedAssignments().length;
   setHTML(
@@ -162,14 +259,14 @@ export function renderAssignments(root) {
             <input
               class="search-field"
               type="search"
-              value="${state.query}"
+              value="${state.searchQuery}"
               placeholder="搜尋作業或課程"
               aria-label="搜尋作業或課程"
               enterkeyhint="search"
               autocomplete="off"
               data-assignment-search
             />
-            <button class="icon-button" type="button" data-action="clear-search" aria-label="清除搜尋" ${state.query ? "" : raw("hidden")}>
+            <button class="icon-button" type="button" data-action="clear-search" aria-label="清除搜尋" ${state.searchQuery ? "" : raw("hidden")}>
               ${raw(icon("close"))}
             </button>
             <button class="text-button" type="button" data-action="close-search">完成</button>
@@ -177,40 +274,60 @@ export function renderAssignments(root) {
           <div class="chip-grid" aria-label="篩選作業">
             ${filters.map((filter) => raw(html`
               <button
-                class="chip ${filter === state.filter ? "is-active" : ""}"
+                class="chip ${filter === state.statusFilter ? "is-active" : ""}"
                 type="button"
                 data-filter="${filter}"
-                aria-pressed="${filter === state.filter}"
+                aria-pressed="${filter === state.statusFilter}"
               >
                 ${filter}
               </button>
             `))}
-            <button class="chip" type="button" data-action="advanced-filter">篩選</button>
+            <button
+              class="chip ${state.advancedFilterCount ? "has-active-filter" : ""}"
+              type="button"
+              data-action="advanced-filter"
+              aria-label="${state.advancedFilterCount
+                ? `篩選，已啟用 ${state.advancedFilterCount} 個進階條件`
+                : "篩選作業"}"
+            >${state.advancedFilterCount ? `篩選 ${state.advancedFilterCount}` : "篩選"}</button>
           </div>
-          <div class="toolbar-row">
-            <span class="muted" data-assignment-count>${assignments.length} 份作業</span>
+          <div class="toolbar-row assignment-list-meta">
+            <span class="muted" data-assignment-count>${state.countLabel}</span>
+            ${completedCount
+              ? raw(html`
+                  <button class="completed-inline-entry" type="button" data-action="view-completed">
+                    已完成 ${completedCount} <span aria-hidden="true">›</span>
+                  </button>
+                `)
+              : ""}
             <span class="toolbar-spacer"></span>
-            <button class="sort-button" type="button" data-action="reschedule-filtered" ${state.overdueOnly ? "" : raw("hidden")}>
-              重新安排
-            </button>
-            <button class="sort-button" type="button" data-action="sort-assignments">
-              ${state.sort}
+            <button class="sort-button" type="button" data-action="sort-assignments" aria-label="目前排序：${state.sortMode}">
+              ${state.sortMode}
               <span aria-hidden="true">⌄</span>
             </button>
           </div>
-          <button class="completed-assignments-entry" type="button" data-action="view-completed">
-            <span>已完成作業</span>
-            <span>${completedCount} 份&nbsp; ›</span>
-          </button>
+          <div data-active-filter-row ${state.activeAdvancedFilters.length ? "" : raw("hidden")}>
+            ${activeFilterMarkup(state)}
+          </div>
         </div>
 
         <div data-assignment-results>
-          ${resultsMarkup(assignments)}
+          ${resultsMarkup(state)}
         </div>
       </div>
     `,
   );
   bindAssignments(root);
+  if (consumeAssignmentFilterRestoreNotice()) {
+    showToast("已套用上次的篩選條件", {
+      actionLabel: "清除",
+      onAction: () => {
+        clearAssignmentAdvancedFilters();
+        setAssignmentStatusFilter("全部");
+        updateAssignmentPage(root);
+      },
+    });
+  }
 }
 
 function bindAssignments(root) {
@@ -222,7 +339,7 @@ function bindAssignments(root) {
   const openSearch = () => {
     searchRow.hidden = false;
     searchToggle.setAttribute("aria-expanded", "true");
-    updateUi("assignmentList", { searchOpen: true });
+    setAssignmentSearchOpen(true);
     requestAnimationFrame(() => searchInput.focus({ preventScroll: true }));
   };
   const closeSearch = () => {
@@ -232,7 +349,8 @@ function bindAssignments(root) {
     searchRow.hidden = true;
     clearButton.hidden = true;
     searchToggle.setAttribute("aria-expanded", "false");
-    updateUi("assignmentList", { searchOpen: false, query: "" });
+    setAssignmentSearchOpen(false);
+    setAssignmentSearchQuery("");
     updateAssignmentResults(root);
     searchToggle.focus({ preventScroll: true });
   };
@@ -244,7 +362,7 @@ function bindAssignments(root) {
   clearButton.addEventListener("click", () => {
     searchInput.value = "";
     clearButton.hidden = true;
-    updateUi("assignmentList", { query: "" });
+    setAssignmentSearchQuery("");
     updateAssignmentResults(root);
     searchInput.focus({ preventScroll: true });
   });
@@ -257,32 +375,30 @@ function bindAssignments(root) {
   });
   searchInput.addEventListener("compositionend", (event) => {
     isComposing = false;
-    updateUi("assignmentList", { query: event.currentTarget.value });
+    setAssignmentSearchQuery(event.currentTarget.value);
     clearButton.hidden = !event.currentTarget.value;
     updateAssignmentResults(root);
   });
   searchInput.addEventListener("input", (event) => {
-    updateUi("assignmentList", { query: event.currentTarget.value });
     clearButton.hidden = !event.currentTarget.value;
-    if (!isComposing && !event.isComposing) updateAssignmentResults(root);
+    if (isComposing || event.isComposing) return;
+    setAssignmentSearchQuery(event.currentTarget.value);
+    updateAssignmentResults(root);
   });
 
   qs("[data-action='add-assignment']", root).addEventListener("click", () => openAddMenu());
   root.querySelectorAll("[data-filter]").forEach((button) => {
     button.addEventListener("click", () => {
-      updateUi("assignmentList", { filter: button.dataset.filter });
-      updateFilterButtons(root);
-      updateAssignmentResults(root);
+      setAssignmentStatusFilter(button.dataset.filter);
+      updateAssignmentPage(root);
     });
   });
   qs("[data-action='advanced-filter']", root).addEventListener("click", () => openAdvancedFilters(root));
-  qs("[data-action='view-completed']", root).addEventListener("click", () =>
+  qs("[data-action='view-completed']", root)?.addEventListener("click", () =>
     navigate("/assignments/completed"),
   );
-  qs("[data-action='reschedule-filtered']", root).addEventListener("click", () =>
-    openRescheduleSheet(() => updateAssignmentResults(root)),
-  );
   qs("[data-action='sort-assignments']", root).addEventListener("click", () => openSortSheet(root));
+  updateActiveFilterRow(root);
   bindResultActions(qs("[data-assignment-results]", root), root);
 }
 
@@ -297,11 +413,11 @@ function openSortSheet(root) {
             class="option-row"
             type="button"
             role="option"
-            aria-selected="${option === listState().sort}"
+            aria-selected="${option === listState().sortMode}"
             data-sort-option="${option}"
           >
             <span>${option}</span>
-            <span class="option-check" aria-hidden="true">${option === listState().sort ? "✓" : ""}</span>
+            <span class="option-check" aria-hidden="true">${option === listState().sortMode ? "✓" : ""}</span>
           </button>
         `))}
       </div>
@@ -309,29 +425,34 @@ function openSortSheet(root) {
   });
   sheet.querySelectorAll("[data-sort-option]").forEach((button) => {
     button.addEventListener("click", () => {
-      updateUi("assignmentList", { sort: button.dataset.sortOption });
+      setAssignmentSort(button.dataset.sortOption);
       closeSheet(() => {
         qs("[data-action='sort-assignments']", root).firstChild.textContent = button.dataset.sortOption;
-        updateAssignmentResults(root);
+        qs("[data-action='sort-assignments']", root).setAttribute(
+          "aria-label",
+          `目前排序：${button.dataset.sortOption}`,
+        );
+        updateAssignmentPage(root);
       });
     });
   });
 }
 
 function openAdvancedFilters(root) {
-  const current = { ...listState() };
-  const course = getCourse(current.courseId);
+  const current = listState();
+  const advanced = current.advancedFilters;
+  const course = getCourse(advanced.courseId);
   const sheet = openSheet({
     title: "篩選作業",
     body: html`
       <div class="form-grid">
         <label class="toggle-row">
           <span>只顯示已逾期</span>
-          <input type="checkbox" data-filter-overdue ${current.overdueOnly ? raw("checked") : ""} />
+          <input type="checkbox" data-filter-overdue ${advanced.overdueOnly ? raw("checked") : ""} />
         </label>
         <label class="toggle-row">
           <span>只顯示高優先度</span>
-          <input type="checkbox" data-filter-priority ${current.highPriorityOnly ? raw("checked") : ""} />
+          <input type="checkbox" data-filter-priority ${advanced.highPriorityOnly ? raw("checked") : ""} />
         </label>
         <div class="field">
           <span class="field-label">課程</span>
@@ -348,7 +469,7 @@ function openAdvancedFilters(root) {
       <button class="button primary" type="button" data-filter-apply>套用</button>
     `,
   });
-  let courseId = current.courseId;
+  let courseId = advanced.courseId;
   qs("[data-filter-course]", sheet).addEventListener("click", () => {
     openCoursePicker({
       selectedId: courseId,
@@ -366,14 +487,13 @@ function openAdvancedFilters(root) {
   });
   qs("[data-filter-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
   qs("[data-filter-apply]", sheet.parentElement).addEventListener("click", () => {
-    updateUi("assignmentList", {
+    setAssignmentAdvancedFilters({
       courseId,
       overdueOnly: qs("[data-filter-overdue]", sheet).checked,
       highPriorityOnly: qs("[data-filter-priority]", sheet).checked,
     });
     closeSheet(() => {
-      updateFilterButtons(root);
-      updateAssignmentResults(root);
+      updateAssignmentPage(root);
     });
   });
 }

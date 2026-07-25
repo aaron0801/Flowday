@@ -1,6 +1,6 @@
 import { icon } from "./icons.js";
 import { html, qsa, raw } from "../utils/dom.js";
-import { dueLabel, formatLocalDate, getDayDistance, parseLocalDate } from "../utils/date.js";
+import { dueLabel, formatLocalDate, parseLocalDate } from "../utils/date.js";
 
 export const courseColors = {
   blue: "var(--course-blue)",
@@ -18,16 +18,15 @@ export function courseStyle(course) {
 }
 
 export function statusClass(assignment) {
-  const overdue = getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成";
-  if (overdue) return "is-overdue";
-  if (assignment.status === "已完成") return "is-done";
-  if (assignment.status === "進行中") return "is-progress";
+  const status = assignment.displayStatus ?? assignment.status;
+  if (status === "已完成") return "is-done";
+  if (status === "待確認完成") return "is-review";
+  if (status === "進行中") return "is-progress";
   return "";
 }
 
 export function statusLabel(assignment) {
-  const overdue = getDayDistance(assignment.dueAt) < 0 && assignment.status !== "已完成";
-  return overdue ? `${assignment.status} · 已逾期` : assignment.status;
+  return assignment.displayStatus ?? assignment.status;
 }
 
 export function progressMarkup(progress) {
@@ -37,8 +36,17 @@ export function progressMarkup(progress) {
 }
 
 export function assignmentCard(assignment, course) {
+  const progressValue = assignment.progressLabel ?? "未設定";
+  const spokenProgress = assignment.spokenProgress ?? "進度未設定";
+  const ariaLabel = [
+    course?.name ?? "未分類課程",
+    assignment.title,
+    statusLabel(assignment),
+    spokenProgress,
+    dueLabel(assignment.dueAt, assignment.status),
+  ].filter(Boolean).join("，");
   return raw(html`
-    <article class="assignment-card" tabindex="0" role="link" data-assignment-id="${assignment.id}" aria-label="查看 ${assignment.title}">
+    <article class="assignment-card" tabindex="0" role="link" data-assignment-id="${assignment.id}" aria-label="${ariaLabel}">
       <div class="assignment-card-head">
         <div>
           <div class="course-line" style="${courseStyle(course)}">
@@ -49,25 +57,49 @@ export function assignmentCard(assignment, course) {
         </div>
         <span class="status-badge ${statusClass(assignment)}">${statusLabel(assignment)}</span>
       </div>
-      <div class="assignment-card-progress">
+      <div class="assignment-card-progress ${progressValue ? "" : "without-value"}">
         ${progressMarkup(assignment.progress)}
-        <span>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</span>
+        ${progressValue ? raw(html`<span>${progressValue}</span>`) : ""}
       </div>
       <div class="assignment-card-meta">
-        <span class="${statusClass(assignment) === "is-overdue" ? "danger-text" : ""}">${dueLabel(assignment.dueAt, assignment.status)}</span>
+        <span class="${assignment.isOverdue ? "danger-text" : ""}">${dueLabel(assignment.dueAt, assignment.status)}</span>
       </div>
     </article>
   `);
 }
 
-export function emptyState({ title, description, actionLabel, action, iconName = "empty" }) {
+export function emptyState({
+  title,
+  description,
+  actionLabel,
+  action,
+  actions = [],
+  iconName = "empty",
+}) {
+  const renderedActions = actions.length
+    ? actions
+    : actionLabel
+      ? [{ label: actionLabel, action }]
+      : [];
   return raw(html`
     <div class="empty-state card">
       <div class="empty-state-content">
         <div class="empty-symbol">${raw(icon(iconName))}</div>
         <h2>${title}</h2>
         <p>${description}</p>
-        ${actionLabel ? raw(html`<button class="button primary" type="button" data-action="${action}">${actionLabel}</button>`) : ""}
+        ${renderedActions.length
+          ? raw(html`
+              <div class="empty-state-actions">
+                ${renderedActions.map((item, index) => raw(html`
+                  <button
+                    class="button ${index === 0 ? "primary" : "secondary"}"
+                    type="button"
+                    data-action="${item.action}"
+                  >${item.label}</button>
+                `))}
+              </div>
+            `)
+          : ""}
       </div>
     </div>
   `);

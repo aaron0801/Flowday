@@ -2,7 +2,7 @@ const DAY_MS = 86_400_000;
 
 function asDate(value) {
   if (value instanceof Date) return new Date(value.getTime());
-  if (typeof value !== "string" || !value) return new Date();
+  if (typeof value !== "string" || !value) return new Date(Number.NaN);
 
   const [datePart, timePart = "12:00"] = value.split("T");
   const [year, month, day] = datePart.split("-").map(Number);
@@ -65,6 +65,7 @@ export function dateFromOffset(offset, time = "23:59", reference = new Date()) {
 export function getDayDistance(value, reference = new Date()) {
   const target = asDate(value);
   const current = asDate(reference);
+  if (Number.isNaN(target.getTime()) || Number.isNaN(current.getTime())) return Number.NaN;
   target.setHours(12, 0, 0, 0);
   current.setHours(12, 0, 0, 0);
   return Math.round((target.getTime() - current.getTime()) / DAY_MS);
@@ -87,6 +88,7 @@ export function formatDateTime(value) {
 }
 
 export function dueLabel(value, status = "") {
+  if (!value || !Number.isFinite(getDayDistance(value))) return "未設定截止";
   if (status === "已完成") return `完成於 ${formatLocalDate(value)}`;
   const distance = getDayDistance(value);
   if (distance < 0) return `逾期 ${Math.abs(distance)} 天`;
@@ -96,6 +98,7 @@ export function dueLabel(value, status = "") {
 }
 
 export function remainingLabel(value, status = "") {
+  if (!value || !Number.isFinite(getDayDistance(value))) return "未設定截止";
   if (status === "已完成") return "已完成";
   const distance = getDayDistance(value);
   if (distance < 0) return `已逾期 ${Math.abs(distance)} 天`;

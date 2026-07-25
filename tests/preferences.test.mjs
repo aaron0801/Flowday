@@ -31,7 +31,9 @@ test("只持久化裝置偏好，不持久化作業資料", () => {
     displayName: "小海",
     greetingEnabled: false,
     theme: "light",
+    assignmentSort: "優先度",
     courseSort: "最近到期",
+    preserveAssignmentFilters: true,
     pinnedCourseIds: ["course-a", "course-a"],
     assignments: [{ id: "不得儲存" }],
   });
@@ -40,7 +42,9 @@ test("只持久化裝置偏好，不持久化作業資料", () => {
     displayName: "小海",
     greetingEnabled: false,
     theme: "light",
+    assignmentSort: "優先度",
     courseSort: "最近到期",
+    preserveAssignmentFilters: true,
     pinnedCourseIds: ["course-a"],
   });
   delete globalThis.window;
@@ -52,14 +56,18 @@ test("重新載入偏好可取得相同值", () => {
     displayName: "Aaron",
     greetingEnabled: true,
     theme: "auto",
+    assignmentSort: "最快到期",
     courseSort: "最需要處理",
+    preserveAssignmentFilters: false,
     pinnedCourseIds: [],
   });
   assert.deepEqual(loadPreferences(), {
     displayName: "Aaron",
     greetingEnabled: true,
     theme: "auto",
+    assignmentSort: "最快到期",
     courseSort: "最需要處理",
+    preserveAssignmentFilters: false,
     pinnedCourseIds: [],
   });
   delete globalThis.window;

@@ -6,8 +6,38 @@ import { loadPreferences, savePreferences } from "./utils/preferences.js";
 const clone = (value) => structuredClone(value);
 const listeners = new Set();
 let lastCreate = { signature: "", at: 0, id: "" };
+const ASSIGNMENT_STATUS_FILTERS = new Set(["全部", "未開始", "進行中"]);
+const ASSIGNMENT_SORTS = new Set(["最快到期", "最近建立", "優先度", "完成進度"]);
+const ASSIGNMENT_ROUTE_NAMES = new Set([
+  "assignments",
+  "assignment-detail",
+  "assignment-edit",
+  "completed-assignments",
+]);
+
+function defaultAdvancedFilters() {
+  return {
+    courseId: "",
+    overdueOnly: false,
+    highPriorityOnly: false,
+  };
+}
+
+function defaultAssignmentListUi(preferences) {
+  return {
+    searchQuery: "",
+    statusFilter: "全部",
+    advancedFilters: defaultAdvancedFilters(),
+    sortMode: ASSIGNMENT_SORTS.has(preferences.assignmentSort)
+      ? preferences.assignmentSort
+      : "最快到期",
+    searchOpen: false,
+    restoreNoticePending: false,
+  };
+}
 
 function normalizeAssignmentData(courses, assignments, preferences = initialSettings) {
+  const normalizedPreferences = { ...clone(initialSettings), ...clone(preferences) };
   const normalized = {
     courses: clone(courses),
     assignments: [],
@@ -16,17 +46,9 @@ function normalizeAssignmentData(courses, assignments, preferences = initialSett
     requirements: [],
     gradingCriteria: [],
     resources: [],
-    preferences: { ...clone(initialSettings), ...clone(preferences) },
+    preferences: normalizedPreferences,
     ui: {
-      assignmentList: {
-        query: "",
-        filter: "全部",
-        courseId: "",
-        overdueOnly: false,
-        highPriorityOnly: false,
-        sort: "最快到期",
-        searchOpen: false,
-      },
+      assignmentList: defaultAssignmentListUi(normalizedPreferences),
       quickPaste: {
         sourceText: "",
         parsed: null,
@@ -149,11 +171,32 @@ function composedAssignment(record) {
   const actualProgress = progressFor(record.id);
   const status = statusFor(record);
   const progress = status === "已完成" ? 100 : actualProgress;
+  const dueDistance = getDayDistance(record.dueAt);
+  const displayStatus =
+    status !== "已完成" && actualProgress === 100
+      ? "待確認完成"
+      : status;
   return {
     ...record,
     status,
+    displayStatus,
     progress,
     actualProgress,
+    progressLabel:
+      actualProgress === null
+        ? "未設定"
+        : status === "未開始" && actualProgress === 0
+          ? ""
+          : `${progress}%`,
+    spokenProgress:
+      actualProgress === null
+        ? "進度未設定"
+        : status === "未開始" && actualProgress === 0
+          ? ""
+          : `完成百分之${progress}`,
+    dueDistance,
+    isOverdue: status !== "已完成" && Number.isFinite(dueDistance) && dueDistance < 0,
+    hasDueDate: Number.isFinite(dueDistance),
     ...assignmentItems(record.id),
   };
 }
@@ -194,14 +237,16 @@ function replaceOwnedItems(collectionName, assignmentId, items, prefix) {
 }
 
 function assignmentPayload(values, existing = {}) {
+  const dueAt =
+    values.dueAt !== undefined
+      ? values.dueAt
+      : values.dueDate
+        ? combineDateTime(values.dueDate, values.dueTime)
+        : existing.dueAt ?? "";
   return {
     title: String(values.title ?? existing.title ?? "").trim(),
     courseId: values.courseId ?? existing.courseId ?? "",
-    dueAt:
-      values.dueAt ??
-      (values.dueDate
-        ? combineDateTime(values.dueDate, values.dueTime)
-        : existing.dueAt ?? combineDateTime(localDateKey(), "23:59")),
+    dueAt: String(dueAt ?? ""),
     priority: values.priority ?? existing.priority ?? "中",
     description: String(values.description ?? existing.description ?? "").trim(),
     notes: String(values.notes ?? existing.notes ?? "").trim(),
@@ -264,6 +309,273 @@ export function selectAssignments({ includeArchived = false } = {}) {
     .map(composedAssignment);
 }
 
+function assignmentListStateRecord() {
+  const current = state.ui.assignmentList ?? {};
+  current.searchQuery = String(current.searchQuery ?? "");
+  current.statusFilter = ASSIGNMENT_STATUS_FILTERS.has(current.statusFilter)
+    ? current.statusFilter
+    : "全部";
+  current.advancedFilters = {
+    ...defaultAdvancedFilters(),
+    ...(current.advancedFilters ?? {}),
+  };
+  current.sortMode = ASSIGNMENT_SORTS.has(current.sortMode)
+    ? current.sortMode
+    : state.preferences.assignmentSort ?? "最快到期";
+  current.searchOpen = Boolean(current.searchOpen);
+  current.restoreNoticePending = Boolean(current.restoreNoticePending);
+  state.ui.assignmentList = current;
+  return current;
+}
+
+function assignmentPriorityRank(priority) {
+  return priority === "高" ? 0 : priority === "中" ? 1 : 2;
+}
+
+function compareDueDate(a, b) {
+  const aMissing = !a.hasDueDate;
+  const bMissing = !b.hasDueDate;
+  if (aMissing !== bMissing) return Number(aMissing) - Number(bMissing);
+  if (!aMissing) {
+    const dateDifference = String(a.dueAt).localeCompare(String(b.dueAt));
+    if (dateDifference) return dateDifference;
+  }
+  return 0;
+}
+
+function compareAssignmentStable(a, b) {
+  return (
+    assignmentPriorityRank(a.priority) - assignmentPriorityRank(b.priority)
+    || (a.progress ?? -1) - (b.progress ?? -1)
+    || String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? ""))
+    || a.title.localeCompare(b.title, "zh-Hant")
+  );
+}
+
+function sortAssignmentsForList(assignments, sortMode) {
+  return [...assignments].sort((a, b) => {
+    if (sortMode === "最近建立") {
+      return (
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))
+        || a.title.localeCompare(b.title, "zh-Hant")
+      );
+    }
+    if (sortMode === "優先度") {
+      return (
+        assignmentPriorityRank(a.priority) - assignmentPriorityRank(b.priority)
+        || compareDueDate(a, b)
+        || compareAssignmentStable(a, b)
+      );
+    }
+    if (sortMode === "完成進度") {
+      return (
+        (b.progress ?? -1) - (a.progress ?? -1)
+        || compareDueDate(a, b)
+        || compareAssignmentStable(a, b)
+      );
+    }
+    return compareDueDate(a, b) || compareAssignmentStable(a, b);
+  });
+}
+
+function advancedFilterEntries(filters) {
+  const entries = [];
+  if (filters.courseId) {
+    const course = getCourse(filters.courseId);
+    entries.push({
+      key: "courseId",
+      label: course?.name ?? "未知課程",
+      ariaLabel: `移除${course?.name ?? "未知"}課程篩選`,
+    });
+  }
+  if (filters.highPriorityOnly) {
+    entries.push({
+      key: "highPriorityOnly",
+      label: "高優先",
+      ariaLabel: "移除高優先度篩選",
+    });
+  }
+  if (filters.overdueOnly) {
+    entries.push({
+      key: "overdueOnly",
+      label: "已逾期",
+      ariaLabel: "移除已逾期篩選",
+    });
+  }
+  return entries;
+}
+
+function assignmentEmptyReason({
+  totalCount,
+  searchQuery,
+  statusFilter,
+  advancedFilterCount,
+}) {
+  if (!totalCount) return "no-assignments";
+  if (searchQuery && advancedFilterCount) return "search-and-advanced";
+  if (searchQuery) return "search";
+  if (advancedFilterCount) return "advanced";
+  if (statusFilter === "未開始") return "not-started";
+  if (statusFilter === "進行中") return "in-progress";
+  return "no-results";
+}
+
+export function selectAssignmentList() {
+  const list = assignmentListStateRecord();
+  const activeAssignments = selectAssignments()
+    .filter((assignment) => assignment.status !== "已完成");
+  const query = list.searchQuery.trim().toLocaleLowerCase("zh-Hant");
+  const filters = list.advancedFilters;
+  const activeAdvancedFilters = advancedFilterEntries(filters);
+  const filtered = activeAssignments.filter((assignment) => {
+    if (
+      list.statusFilter !== "全部"
+      && assignment.status !== list.statusFilter
+    ) return false;
+    if (filters.overdueOnly && !assignment.isOverdue) return false;
+    if (filters.highPriorityOnly && assignment.priority !== "高") return false;
+    if (filters.courseId && assignment.courseId !== filters.courseId) return false;
+    if (!query) return true;
+    const course = getCourse(assignment.courseId);
+    return `${assignment.title} ${course?.name ?? ""}`
+      .toLocaleLowerCase("zh-Hant")
+      .includes(query);
+  });
+  const assignments = sortAssignmentsForList(filtered, list.sortMode);
+  const hasExtraFilters = Boolean(query || activeAdvancedFilters.length);
+  const countLabel = hasExtraFilters
+    ? `${assignments.length}／${activeAssignments.length} 份作業`
+    : list.statusFilter === "全部"
+      ? `${assignments.length} 份作業`
+      : `${assignments.length} 份${list.statusFilter}`;
+  return {
+    assignments,
+    totalCount: activeAssignments.length,
+    visibleCount: assignments.length,
+    searchQuery: list.searchQuery,
+    statusFilter: list.statusFilter,
+    advancedFilters: clone(filters),
+    activeAdvancedFilters,
+    advancedFilterCount: activeAdvancedFilters.length,
+    sortMode: list.sortMode,
+    searchOpen: list.searchOpen,
+    countLabel,
+    emptyReason: assignments.length
+      ? null
+      : assignmentEmptyReason({
+          totalCount: activeAssignments.length,
+          searchQuery: query,
+          statusFilter: list.statusFilter,
+          advancedFilterCount: activeAdvancedFilters.length,
+        }),
+  };
+}
+
+export function setAssignmentSearchQuery(searchQuery) {
+  assignmentListStateRecord().searchQuery = String(searchQuery ?? "");
+  emit("setAssignmentSearchQuery");
+}
+
+export function setAssignmentSearchOpen(searchOpen) {
+  assignmentListStateRecord().searchOpen = Boolean(searchOpen);
+  emit("setAssignmentSearchOpen");
+}
+
+export function setAssignmentStatusFilter(statusFilter) {
+  assignmentListStateRecord().statusFilter = ASSIGNMENT_STATUS_FILTERS.has(statusFilter)
+    ? statusFilter
+    : "全部";
+  emit("setAssignmentStatusFilter");
+}
+
+export function setAssignmentAdvancedFilters(updates = {}) {
+  const list = assignmentListStateRecord();
+  list.advancedFilters = {
+    ...list.advancedFilters,
+    ...updates,
+    courseId: String(updates.courseId ?? list.advancedFilters.courseId ?? ""),
+    overdueOnly: Boolean(updates.overdueOnly ?? list.advancedFilters.overdueOnly),
+    highPriorityOnly: Boolean(
+      updates.highPriorityOnly ?? list.advancedFilters.highPriorityOnly,
+    ),
+  };
+  emit("setAssignmentAdvancedFilters");
+}
+
+export function clearAssignmentAdvancedFilter(key) {
+  if (!(key in defaultAdvancedFilters())) return false;
+  setAssignmentAdvancedFilters({ [key]: defaultAdvancedFilters()[key] });
+  return true;
+}
+
+export function clearAssignmentAdvancedFilters() {
+  assignmentListStateRecord().advancedFilters = defaultAdvancedFilters();
+  emit("clearAssignmentAdvancedFilters");
+}
+
+export function resetAssignmentListFilters() {
+  const list = assignmentListStateRecord();
+  list.searchQuery = "";
+  list.statusFilter = "全部";
+  list.advancedFilters = defaultAdvancedFilters();
+  emit("resetAssignmentListFilters");
+}
+
+export function setAssignmentSort(sortMode) {
+  if (!ASSIGNMENT_SORTS.has(sortMode)) return false;
+  assignmentListStateRecord().sortMode = sortMode;
+  state.preferences = { ...state.preferences, assignmentSort: sortMode };
+  Object.assign(state.preferences, savePreferences(state.preferences));
+  emit("setAssignmentSort");
+  return true;
+}
+
+export function prepareAssignmentListForRoute(previousRouteName, nextRouteName) {
+  if (
+    !ASSIGNMENT_ROUTE_NAMES.has(previousRouteName)
+    || ASSIGNMENT_ROUTE_NAMES.has(nextRouteName)
+  ) return;
+  const list = assignmentListStateRecord();
+  const hasRestorableFilters =
+    list.statusFilter !== "全部"
+    || advancedFilterEntries(list.advancedFilters).length > 0;
+  list.searchQuery = "";
+  list.searchOpen = false;
+  if (state.preferences.preserveAssignmentFilters) {
+    list.restoreNoticePending = hasRestorableFilters;
+    return;
+  }
+  list.statusFilter = "全部";
+  list.advancedFilters = defaultAdvancedFilters();
+  list.restoreNoticePending = false;
+}
+
+export function consumeAssignmentFilterRestoreNotice() {
+  const list = assignmentListStateRecord();
+  const pending = list.restoreNoticePending;
+  list.restoreNoticePending = false;
+  return pending;
+}
+
+export function selectFocusAssignment() {
+  const active = selectAssignments().filter((assignment) => assignment.status !== "已完成");
+  const rank = (assignment) => {
+    if (assignment.isOverdue) return 0;
+    if (assignment.dueDistance === 0) return 1;
+    if (assignment.dueDistance === 1) return 2;
+    if (assignment.priority === "高") return 3;
+    if (!assignment.hasDueDate) return 5;
+    return 4;
+  };
+  return [...active].sort((a, b) => (
+    rank(a) - rank(b)
+    || assignmentPriorityRank(a.priority) - assignmentPriorityRank(b.priority)
+    || (a.progress ?? -1) - (b.progress ?? -1)
+    || compareDueDate(a, b)
+    || a.title.localeCompare(b.title, "zh-Hant")
+  ))[0] ?? null;
+}
+
 export function selectTasksForDate(dateKey) {
   return state.tasks
     .filter((task) =>
@@ -283,13 +595,15 @@ export function selectTasksForDate(dateKey) {
 export function selectCourseStats(courseId) {
   const assignments = selectAssignments().filter((assignment) => assignment.courseId === courseId);
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
-  const nearest = [...active].sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0] ?? null;
+  const nearest = [...active].sort((a, b) =>
+    compareDueDate(a, b) || compareAssignmentStable(a, b),
+  )[0] ?? null;
   return { assignments, active, completed: assignments.filter((item) => item.status === "已完成"), nearest };
 }
 
 export function createAssignment(values) {
   const payload = assignmentPayload(values);
-  if (!payload.title || !payload.courseId || !payload.dueAt?.split("T")[0]) return null;
+  if (!payload.title || !payload.courseId) return null;
 
   const signature = JSON.stringify([payload.title, payload.courseId, payload.dueAt]);
   const now = Date.now();
@@ -532,7 +846,9 @@ export function toggleCoursePin(courseId) {
 function courseMetrics(courseId) {
   const assignments = selectAssignments()
     .filter((assignment) => assignment.courseId === courseId && assignment.status !== "已完成");
-  const distances = assignments.map((assignment) => getDayDistance(assignment.dueAt));
+  const distances = assignments
+    .map((assignment) => assignment.dueDistance)
+    .filter(Number.isFinite);
   const progressValues = assignments
     .map((assignment) => assignment.progress)
     .filter(Number.isFinite);
@@ -622,6 +938,7 @@ export function restoreDemoData() {
   const preferences = clone(state.preferences);
   state = clone(initialSnapshot);
   state.preferences = preferences;
+  state.ui.assignmentList = defaultAssignmentListUi(preferences);
   emit("restoreDemoData");
 }
 
@@ -634,11 +951,18 @@ export function importSnapshot(snapshot) {
     throw new Error("備份格式不正確");
   }
   if (Array.isArray(snapshot.tasks)) {
+    const preferences = {
+      ...clone(initialSettings),
+      ...(snapshot.preferences ?? snapshot.settings ?? {}),
+    };
     state = {
       ...clone(initialSnapshot),
       ...clone(snapshot),
-      preferences: { ...clone(initialSettings), ...(snapshot.preferences ?? snapshot.settings ?? {}) },
-      ui: clone(initialSnapshot.ui),
+      preferences,
+      ui: {
+        ...clone(initialSnapshot.ui),
+        assignmentList: defaultAssignmentListUi(preferences),
+      },
     };
   } else {
     state = normalizeAssignmentData(

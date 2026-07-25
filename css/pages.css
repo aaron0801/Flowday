@@ -237,6 +237,10 @@
   gap: var(--space-3);
 }
 
+.assignment-card-progress.without-value {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .assignment-card-progress span {
   color: var(--color-text-secondary);
   font-size: var(--text-small);
@@ -432,6 +436,26 @@
 
 .course-list-toolbar {
   margin-bottom: var(--space-3);
+}
+
+.assignment-list-meta {
+  min-width: 0;
+}
+
+.assignment-list-meta > .muted {
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+
+.completed-inline-entry {
+  min-height: var(--touch-target);
+  flex: 0 0 auto;
+  padding-inline: var(--space-2);
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--text-small);
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .course-card-summary {

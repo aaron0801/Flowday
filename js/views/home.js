@@ -16,6 +16,7 @@ import {
   getCourse,
   getState,
   reopenAssignment,
+  selectFocusAssignment,
   selectTasksForDate,
   toggleSubtask,
   updateUi,
@@ -30,28 +31,6 @@ import {
 } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 import { setAssignmentFilter } from "./assignments.js";
-
-function priorityRank(priority) {
-  return priority === "高" ? 0 : priority === "中" ? 1 : 2;
-}
-
-function focusSort(a, b) {
-  const aDays = getDayDistance(a.dueAt);
-  const bDays = getDayDistance(b.dueAt);
-  const rank = (assignment, days) => {
-    if (days < 0) return 0;
-    if (days === 0) return 1;
-    if (days === 1) return 2;
-    if (assignment.priority === "高") return 3;
-    return 4;
-  };
-  return (
-    rank(a, aDays) - rank(b, bDays) ||
-    priorityRank(a.priority) - priorityRank(b.priority) ||
-    a.progress - b.progress ||
-    a.dueAt.localeCompare(b.dueAt)
-  );
-}
 
 function renderFocusCard(assignment) {
   const course = getCourse(assignment.courseId);
@@ -79,7 +58,9 @@ function renderFocusCard(assignment) {
       </div>
       <div class="focus-progress">
         ${progressMarkup(assignment.progress)}
-        <strong>${Number.isFinite(assignment.progress) ? `${assignment.progress}%` : "未設定"}</strong>
+        ${assignment.progressLabel
+          ? raw(html`<strong>${assignment.progressLabel}</strong>`)
+          : ""}
       </div>
     </article>
   `);
@@ -168,7 +149,7 @@ function renderUpcoming(assignments) {
 export function renderHome(root) {
   const { assignments, preferences, ui } = getState();
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
-  const focus = [...active].sort(focusSort)[0];
+  const focus = selectFocusAssignment();
   const overdue = active.filter((assignment) => getDayDistance(assignment.dueAt) < 0);
   const today = todayTasks();
   const tomorrow = selectTasksForDate(tomorrowKey());

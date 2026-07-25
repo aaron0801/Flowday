@@ -1,28 +1,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  clearAssignmentAdvancedFilters,
   completeTask,
   completeAssignment,
+  consumeAssignmentFilterRestoreNotice,
   createAssignment,
   createCourse,
   deleteAssignment,
   deleteCourse,
   getAssignment,
   getState,
+  prepareAssignmentListForRoute,
+  resetAssignmentListFilters,
   restoreDemoData,
   reopenAssignment,
   scheduleTask,
+  selectAssignmentList,
   selectCompletedAssignments,
   selectCourseStats,
   selectSortedCourses,
   selectTasksForDate,
   setNextTask,
+  setAssignmentAdvancedFilters,
+  setAssignmentSearchQuery,
+  setAssignmentStatusFilter,
   toggleCoursePin,
   toggleDelivery,
   undoTask,
+  updatePreferences,
 } from "../js/state.js";
 
 test.afterEach(() => {
+  updatePreferences({
+    assignmentSort: "最快到期",
+    courseSort: "最需要處理",
+    preserveAssignmentFilters: false,
+    pinnedCourseIds: [],
+  });
   restoreDemoData();
 });
 
@@ -113,6 +128,23 @@ test("沒有可勾選項目時進度為未設定", () => {
   const assignment = getAssignment(id);
   assert.equal(assignment.progress, null);
   assert.equal(assignment.status, "未開始");
+  assert.equal(assignment.displayStatus, "未開始");
+});
+
+test("0% 且沒有開始證據時維持未開始", () => {
+  const courseId = getState().courses[0].id;
+  const id = createAssignment({
+    title: "真正未開始",
+    courseId,
+    dueDate: "2030-01-02",
+    subtasks: [{ id: "not-started-task", title: "尚未開始" }],
+  });
+  const assignment = getAssignment(id);
+  assert.equal(assignment.progress, 0);
+  assert.equal(assignment.status, "未開始");
+  assert.equal(assignment.displayStatus, "未開始");
+  assert.equal(assignment.progressLabel, "");
+  assert.equal(assignment.spokenProgress, "");
 });
 
 test("下一步、安排或完成任一項都會把狀態推導為進行中", () => {
@@ -153,6 +185,8 @@ test("100% 不會自動完成，只有明確完成後才進已完成頁", () => 
   completeTask(id, "finish-task");
   assert.equal(getAssignment(id).actualProgress, 100);
   assert.equal(getAssignment(id).status, "進行中");
+  assert.equal(getAssignment(id).displayStatus, "待確認完成");
+  assert.equal(getAssignment(id).progressLabel, "100%");
   assert.equal(selectCompletedAssignments().some((item) => item.id === id), false);
   completeAssignment(id);
   assert.equal(getAssignment(id).status, "已完成");
@@ -162,6 +196,123 @@ test("100% 不會自動完成，只有明確完成後才進已完成頁", () => 
   assert.equal(getAssignment(id).completedAt, null);
   assert.equal(getAssignment(id).status, "進行中");
   assert.equal(getAssignment(id).progress, 100);
+  assert.equal(getAssignment(id).displayStatus, "待確認完成");
+});
+
+test("逾期只是時間標記，不會取代真正狀態", () => {
+  const courseId = getState().courses[0].id;
+  const id = createAssignment({
+    title: "逾期未開始",
+    courseId,
+    dueDate: "2020-01-02",
+    subtasks: [{ id: "overdue-task", title: "尚未開始" }],
+  });
+  const assignment = getAssignment(id);
+  assert.equal(assignment.status, "未開始");
+  assert.equal(assignment.displayStatus, "未開始");
+  assert.equal(assignment.isOverdue, true);
+});
+
+test("無截止日期會明確標記且不破壞作業與課程排序", () => {
+  const courseId = getState().courses[0].id;
+  const id = createAssignment({
+    title: "尚未排定日期",
+    courseId,
+    dueAt: "",
+    subtasks: [{ id: "undated-task", title: "確認日期" }],
+  });
+  const assignment = getAssignment(id);
+  assert.equal(assignment.hasDueDate, false);
+  assert.equal(Number.isFinite(assignment.dueDistance), false);
+  assert.equal(selectAssignmentList().assignments.at(-1).id, id);
+  assert.doesNotThrow(() => selectSortedCourses("最近到期"));
+});
+
+test("搜尋、主狀態與進階篩選可以獨立清除", () => {
+  setAssignmentStatusFilter("未開始");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  setAssignmentSearchQuery("模型");
+  setAssignmentSearchQuery("");
+  let selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "未開始");
+  assert.equal(selected.advancedFilterCount, 1);
+  assert.equal(selected.searchQuery, "");
+
+  setAssignmentSearchQuery("模型");
+  clearAssignmentAdvancedFilters();
+  selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "未開始");
+  assert.equal(selected.searchQuery, "模型");
+  assert.equal(selected.advancedFilterCount, 0);
+
+  setAssignmentAdvancedFilters({ overdueOnly: true });
+  setAssignmentStatusFilter("全部");
+  selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "全部");
+  assert.equal(selected.searchQuery, "模型");
+  assert.equal(selected.advancedFilterCount, 1);
+});
+
+test("全部重設不會改變排序偏好", () => {
+  setAssignmentStatusFilter("進行中");
+  setAssignmentAdvancedFilters({ overdueOnly: true, highPriorityOnly: true });
+  setAssignmentSearchQuery("報告");
+  resetAssignmentListFilters();
+  const selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "全部");
+  assert.equal(selected.searchQuery, "");
+  assert.equal(selected.advancedFilterCount, 0);
+  assert.equal(selected.sortMode, "最快到期");
+});
+
+test("進階篩選數量不包含搜尋與主狀態", () => {
+  const courseId = getState().courses[0].id;
+  setAssignmentStatusFilter("進行中");
+  setAssignmentSearchQuery("模型");
+  setAssignmentAdvancedFilters({
+    courseId,
+    overdueOnly: true,
+    highPriorityOnly: true,
+  });
+  const selected = selectAssignmentList();
+  assert.equal(selected.advancedFilterCount, 3);
+  assert.equal(selected.activeAdvancedFilters.length, 3);
+});
+
+test("關閉跨頁保留時，離開作業區會清除三種暫存狀態", () => {
+  updatePreferences({ preserveAssignmentFilters: false });
+  setAssignmentStatusFilter("進行中");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  setAssignmentSearchQuery("模型");
+  prepareAssignmentListForRoute("assignments", "home");
+  const selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "全部");
+  assert.equal(selected.advancedFilterCount, 0);
+  assert.equal(selected.searchQuery, "");
+  assert.equal(consumeAssignmentFilterRestoreNotice(), false);
+});
+
+test("開啟跨頁保留時保留狀態與進階條件，但不保留搜尋", () => {
+  updatePreferences({ preserveAssignmentFilters: true });
+  setAssignmentStatusFilter("進行中");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  setAssignmentSearchQuery("模型");
+  prepareAssignmentListForRoute("assignments", "courses");
+  const selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "進行中");
+  assert.equal(selected.advancedFilterCount, 1);
+  assert.equal(selected.searchQuery, "");
+  assert.equal(consumeAssignmentFilterRestoreNotice(), true);
+  assert.equal(consumeAssignmentFilterRestoreNotice(), false);
+});
+
+test("進入作業詳情不會清除列表條件", () => {
+  setAssignmentStatusFilter("未開始");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  prepareAssignmentListForRoute("assignments", "assignment-detail");
+  const selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "未開始");
+  assert.equal(selected.advancedFilterCount, 1);
 });
 
 test("課程置頂永遠先於目前排序且偏好立即更新", () => {
