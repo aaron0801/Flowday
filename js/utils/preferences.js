@@ -1,3 +1,5 @@
+import { reportIssue } from "../diagnostics/diagnostics.js";
+
 const STORAGE_KEY = "flowday.preferences.v1";
 const THEMES = new Set(["auto", "light", "dark"]);
 const COURSE_SORTS = new Set([
@@ -44,7 +46,12 @@ export function loadPreferences() {
     if (!serialized) return {};
     const stored = JSON.parse(serialized);
     return normalizePreferences(stored);
-  } catch {
+  } catch (error) {
+    reportIssue({
+      type: "preferences-read-failed",
+      error,
+      technicalSummary: error?.message,
+    });
     return {};
   }
 }
@@ -54,8 +61,12 @@ export function savePreferences(value) {
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-    } catch {
-      // 偏好儲存失敗不應阻斷主要工作流程。
+    } catch (error) {
+      reportIssue({
+        type: "preferences-write-failed",
+        error,
+        technicalSummary: error?.message,
+      });
     }
   }
   return normalized;

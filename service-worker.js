@@ -20,6 +20,8 @@ const APP_SHELL = [
   "./js/router.js",
   "./js/state.js",
   "./js/mock-data.js",
+  "./js/diagnostics/issue-copy.js",
+  "./js/diagnostics/diagnostics.js",
   "./js/utils/dom.js",
   "./js/utils/date.js",
   "./js/utils/theme.js",

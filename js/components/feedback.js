@@ -25,6 +25,15 @@ export function showToast(message, { actionLabel = "", onAction = null, duration
   toastTimer = window.setTimeout(clearToast, duration);
 }
 
+export function showIssueToast(issue, { actionLabel = "", onAction = null } = {}) {
+  if (!issue) return;
+  showToast(`${issue.title}。${issue.recommendation}`, {
+    actionLabel,
+    onAction,
+    duration: 5600,
+  });
+}
+
 export function clearToast() {
   clearTimeout(toastTimer);
   toastTimer = null;

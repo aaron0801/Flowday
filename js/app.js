@@ -1,5 +1,6 @@
-import { showToast } from "./components/feedback.js";
+import { showIssueToast, showToast } from "./components/feedback.js";
 import { hydrateIcons } from "./components/icons.js";
+import { installGlobalDiagnostics, reportIssue } from "./diagnostics/diagnostics.js";
 import { back, currentRoute, initRouter, navigate, setNavigationGuard } from "./router.js";
 import { getState, prepareAssignmentListForRoute } from "./state.js";
 import { qs } from "./utils/dom.js";
@@ -19,6 +20,49 @@ import { renderSettings } from "./views/settings.js";
 const app = qs("#app");
 let renderedRouteName = currentRoute().name;
 
+function routeLocation(route) {
+  const labels = {
+    home: "首頁",
+    assignments: "作業",
+    "completed-assignments": "已完成作業",
+    "assignment-detail": "作業詳情",
+    "assignment-edit": "作業 → 編輯",
+    courses: "課程",
+    "course-detail": "課程詳情",
+    settings: "設定",
+    "quick-paste": "快速貼上作業",
+    "quick-paste-confirm": "快速貼上作業 → 確認",
+    "not-found": "未知頁面",
+  };
+  return labels[route.name] ?? "目前頁面";
+}
+
+function renderRouteFailure(route, error) {
+  const issue = reportIssue({
+    type: "render-error",
+    location: routeLocation(route),
+    blockedAction: "顯示頁面內容",
+    error,
+    technicalSummary: error?.message,
+    assignmentId: route.name.startsWith("assignment-") ? route.id : null,
+    courseId: route.name === "course-detail" ? route.id : null,
+  });
+  app.replaceChildren();
+  const section = document.createElement("section");
+  section.className = "page route-error-fallback";
+  const heading = document.createElement("h1");
+  heading.textContent = issue?.title || "頁面顯示發生問題";
+  const message = document.createElement("p");
+  message.textContent = issue?.recommendation || "返回首頁後重新進入。";
+  const button = document.createElement("button");
+  button.className = "button primary";
+  button.type = "button";
+  button.textContent = "返回首頁";
+  button.addEventListener("click", () => navigate("/", { replace: true, bypassGuard: true }));
+  section.append(heading, message, button);
+  app.append(section);
+}
+
 function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   prepareAssignmentListForRoute(renderedRouteName, route.name);
   renderedRouteName = route.name;
@@ -37,7 +81,11 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "not-found": () => renderNotFound(app),
   };
 
-  (renderers[route.name] ?? renderers["not-found"])();
+  try {
+    (renderers[route.name] ?? renderers["not-found"])();
+  } catch (error) {
+    renderRouteFailure(route, error);
+  }
   document.body.classList.toggle(
     "is-fullscreen-route",
     ["assignment-edit", "quick-paste", "quick-paste-confirm"].includes(route.name),
@@ -73,6 +121,11 @@ document.addEventListener("click", (event) => {
   navigate(internalLink.getAttribute("href").slice(1));
 });
 
+installGlobalDiagnostics();
+window.addEventListener("flowday:diagnostics-change", (event) => {
+  if (event.detail?.action !== "report" || !event.detail.issue) return;
+  showIssueToast(event.detail.issue);
+});
 window.addEventListener("pageshow", () => applyTheme(getState().preferences.theme));
 
 hydrateIcons(document);
@@ -83,8 +136,12 @@ renderRoute({ route: currentRoute(), scrollY: 0 });
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).catch(() => {
-      showToast("離線功能暫時無法啟用");
+    navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).catch((error) => {
+      reportIssue({
+        type: "service-worker-failed",
+        error,
+        technicalSummary: error?.message,
+      });
     });
   });
 } else if (location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {

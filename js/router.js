@@ -1,3 +1,5 @@
+import { reportIssue } from "./diagnostics/diagnostics.js";
+
 const routes = [
   { name: "quick-paste-confirm", pattern: /^#\/quick-paste\/confirm$/ },
   { name: "quick-paste", pattern: /^#\/quick-paste$/ },
@@ -58,14 +60,36 @@ function notifyRoute({ restoreScroll = true } = {}) {
 
 function runNavigationGuard(proceed) {
   if (!navigationGuard) return false;
-  navigationGuard(proceed);
+  try {
+    navigationGuard(proceed);
+  } catch (error) {
+    navigationGuard = null;
+    reportIssue({
+      type: "route-error",
+      title: "離開目前頁面時發生問題",
+      location: "Flowday 導覽",
+      blockedAction: "離開目前頁面",
+      reason: "未儲存內容的離開確認沒有正常開啟",
+      recommendation: "目前內容仍會保留；請再次使用頁面上的返回按鈕。",
+      error,
+      technicalSummary: error?.message,
+    });
+  }
   return true;
 }
 
 function finalizeOverlayClose(overlay) {
   const index = overlays.findIndex((item) => item.id === overlay.id);
   if (index >= 0) overlays.splice(index, 1);
-  overlay.dismiss();
+  try {
+    overlay.dismiss();
+  } catch (error) {
+    reportIssue({
+      type: "overlay-close-failed",
+      error,
+      technicalSummary: error?.message,
+    });
+  }
   const callback = afterOverlayClose;
   afterOverlayClose = null;
   forcedOverlayId = null;
@@ -185,8 +209,21 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
   if (!bypassGuard && runNavigationGuard(() => navigate(path, { replace, bypassGuard: true }))) {
     return false;
   }
-  perform();
-  return true;
+  try {
+    perform();
+    return true;
+  } catch (error) {
+    reportIssue({
+      type: "route-error",
+      blockedAction: "切換頁面",
+      reason: "瀏覽器無法更新目前的頁面路徑",
+      recommendation: "返回首頁後再試一次。",
+      route: currentRoute().hash,
+      error,
+      technicalSummary: error?.message,
+    });
+    return false;
+  }
 }
 
 export function fallbackRoute(routeName = currentRoute().name) {
@@ -237,8 +274,17 @@ export function hasOverlay() {
 export function requestCloseOverlay() {
   const top = overlays.at(-1);
   if (!top) return false;
-  if (top.onRequestClose) top.onRequestClose();
-  else closeOverlay();
+  try {
+    if (top.onRequestClose) top.onRequestClose();
+    else closeOverlay();
+  } catch (error) {
+    reportIssue({
+      type: "overlay-close-failed",
+      error,
+      technicalSummary: error?.message,
+    });
+    closeOverlay();
+  }
   return true;
 }
 
@@ -250,7 +296,18 @@ export function closeOverlay(afterClose = null) {
   }
   forcedOverlayId = top.id;
   afterOverlayClose = afterClose;
-  history.back();
+  try {
+    history.back();
+  } catch (error) {
+    forcedOverlayId = null;
+    afterOverlayClose = null;
+    reportIssue({
+      type: "overlay-close-failed",
+      error,
+      technicalSummary: error?.message,
+    });
+    return false;
+  }
   return true;
 }
 
