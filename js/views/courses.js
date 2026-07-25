@@ -8,16 +8,63 @@ import { navigate } from "../router.js";
 import {
   getState,
   selectSortedCourses,
+  setCourseViewMode,
   toggleCoursePin,
   updatePreferences,
   updateUi,
 } from "../state.js";
-import { dueLabel } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { captureVisibleAnchor, restoreVisibleAnchor } from "../utils/view-mode.js";
+
+function courseCardMarkup(course, viewMode) {
+  const countLabel = course.metrics.assignments.length
+    ? `${course.metrics.assignments.length} 份未完成`
+    : "沒有未完成作業";
+  const ariaLabel = [
+    course.name,
+    viewMode === "detailed" ? course.teacher : "",
+    countLabel,
+    course.riskSummary,
+  ].filter(Boolean).join("，");
+  return raw(html`
+    <article
+      class="course-card is-${viewMode}"
+      style="${courseStyle(course)}"
+      tabindex="0"
+      role="link"
+      data-course-id="${course.id}"
+      aria-label="${ariaLabel}"
+    >
+      <span class="course-accent"></span>
+      <button
+        class="course-pin-button ${course.pinned ? "is-pinned" : ""}"
+        type="button"
+        data-pin-course="${course.id}"
+        aria-pressed="${course.pinned}"
+        aria-label="${course.pinned ? "取消置頂" : "置頂"} ${course.name}"
+      >${raw(icon("pin"))}</button>
+      <div class="course-card-body">
+        <h3>${course.name}</h3>
+        ${viewMode === "detailed" ? raw(html`<p>${course.teacher}</p>`) : ""}
+        <p class="course-card-summary">${countLabel}</p>
+        <p class="course-risk-summary">${course.riskSummary}</p>
+      </div>
+    </article>
+  `);
+}
+
+function coursesMarkup(courses, viewMode) {
+  return raw(html`
+    <div class="course-grid view-${viewMode}">
+      ${courses.map((course) => courseCardMarkup(course, viewMode))}
+    </div>
+  `);
+}
 
 export function renderCourses(root) {
   const { courses, preferences } = getState();
   const sortedCourses = selectSortedCourses(preferences.courseSort);
+  const viewMode = preferences.courseViewMode ?? "detailed";
   setHTML(
     root,
     html`
@@ -36,48 +83,21 @@ export function renderCourses(root) {
               <div class="toolbar-row course-list-toolbar">
                 <span class="muted">${courses.length} 門課程</span>
                 <span class="toolbar-spacer"></span>
-                <button class="sort-button" type="button" data-action="sort-courses">
-                  ${preferences.courseSort}
+                <button class="sort-button" type="button" data-action="sort-courses" aria-label="目前排序：${preferences.courseSort}">
+                  <span>${preferences.courseSort}</span>
                   <span aria-hidden="true">⌄</span>
                 </button>
+                <button
+                  class="view-mode-button"
+                  type="button"
+                  data-action="toggle-course-view"
+                  aria-label="${viewMode === "compact" ? "切換為詳細顯示" : "切換為緊湊顯示"}"
+                  aria-pressed="${viewMode === "compact"}"
+                  title="${viewMode === "compact" ? "切換為詳細顯示" : "切換為緊湊顯示"}"
+                >${raw(icon(viewMode === "compact" ? "list" : "grid"))}</button>
               </div>
-              <div class="course-grid stack">
-                ${sortedCourses.map((course) => {
-                  const active = course.metrics.assignments;
-                  const nearest = [...active].sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-                  return raw(html`
-                    <article
-                      class="course-card"
-                      style="${courseStyle(course)}"
-                      tabindex="0"
-                      role="link"
-                      data-course-id="${course.id}"
-                      aria-label="查看 ${course.name}"
-                    >
-                      <span class="course-accent"></span>
-                      <div class="course-card-body">
-                        <div class="course-card-head">
-                          <div>
-                            <h3>${course.name}</h3>
-                            <p>${course.teacher}</p>
-                          </div>
-                          <button
-                            class="course-pin-button ${course.pinned ? "is-pinned" : ""}"
-                            type="button"
-                            data-pin-course="${course.id}"
-                            aria-pressed="${course.pinned}"
-                            aria-label="${course.pinned ? "取消置頂" : "置頂"} ${course.name}"
-                          >${course.pinned ? "已置頂" : "置頂"}</button>
-                        </div>
-                        <p class="course-card-summary">
-                          ${nearest
-                            ? `${active.length} 份未完成 · 最近：${nearest.title} · ${dueLabel(nearest.dueAt, nearest.status)}`
-                            : "目前沒有未完成作業"}
-                        </p>
-                      </div>
-                    </article>
-                  `);
-                })}
+              <div data-course-results>
+                ${coursesMarkup(sortedCourses, viewMode)}
               </div>
             `)
           : emptyState({
@@ -111,11 +131,21 @@ function bindCourses(root) {
     }),
   );
   qs("[data-action='sort-courses']", root)?.addEventListener("click", () => openCourseSort(root));
+  qs("[data-action='toggle-course-view']", root)?.addEventListener("click", () =>
+    toggleCourseViewMode(root),
+  );
+  bindCourseCards(root);
+}
+
+function bindCourseCards(root) {
   root.querySelectorAll("[data-pin-course]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
+      const results = button.closest("[data-course-results]");
+      const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
       toggleCoursePin(button.dataset.pinCourse);
-      renderCourses(root);
+      updateCourseResults(results);
+      restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
     });
   });
   root.querySelectorAll("[data-course-id]").forEach((card) => {
@@ -129,6 +159,43 @@ function bindCourses(root) {
       }
     });
   });
+}
+
+function updateCourseResults(root) {
+  const results = root?.matches?.("[data-course-results]")
+    ? root
+    : qs("[data-course-results]", root);
+  if (!results) return;
+  const { preferences } = getState();
+  setHTML(
+    results,
+    html`${coursesMarkup(
+      selectSortedCourses(preferences.courseSort),
+      preferences.courseViewMode ?? "detailed",
+    )}`,
+  );
+  bindCourseCards(results);
+}
+
+function updateCourseViewModeButton(root) {
+  const button = qs("[data-action='toggle-course-view']", root);
+  if (!button) return;
+  const compact = getState().preferences.courseViewMode === "compact";
+  const label = compact ? "切換為詳細顯示" : "切換為緊湊顯示";
+  setHTML(button, icon(compact ? "list" : "grid"));
+  button.setAttribute("aria-label", label);
+  button.setAttribute("title", label);
+  button.setAttribute("aria-pressed", String(compact));
+}
+
+function toggleCourseViewMode(root) {
+  const results = qs("[data-course-results]", root);
+  const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
+  const next = getState().preferences.courseViewMode === "compact" ? "detailed" : "compact";
+  setCourseViewMode(next);
+  updateCourseResults(root);
+  updateCourseViewModeButton(root);
+  restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
 }
 
 function openCourseSort(root) {

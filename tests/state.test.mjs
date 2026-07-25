@@ -25,6 +25,8 @@ import {
   setAssignmentAdvancedFilters,
   setAssignmentSearchQuery,
   setAssignmentStatusFilter,
+  setAssignmentViewMode,
+  setCourseViewMode,
   toggleCoursePin,
   toggleDelivery,
   undoTask,
@@ -34,7 +36,9 @@ import {
 test.afterEach(() => {
   updatePreferences({
     assignmentSort: "最快到期",
+    assignmentViewMode: "detailed",
     courseSort: "最需要處理",
+    courseViewMode: "detailed",
     preserveAssignmentFilters: false,
     pinnedCourseIds: [],
   });
@@ -263,6 +267,29 @@ test("全部重設不會改變排序偏好", () => {
   assert.equal(selected.searchQuery, "");
   assert.equal(selected.advancedFilterCount, 0);
   assert.equal(selected.sortMode, "最快到期");
+});
+
+test("作業與課程顯示模式分開保存且不改變篩選或排序", () => {
+  setAssignmentStatusFilter("進行中");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  setAssignmentSearchQuery("模型");
+  updatePreferences({ assignmentSort: "優先度", courseSort: "最近到期" });
+
+  assert.equal(setAssignmentViewMode("compact"), true);
+  let selected = selectAssignmentList();
+  assert.equal(selected.viewMode, "compact");
+  assert.equal(selected.statusFilter, "進行中");
+  assert.equal(selected.advancedFilterCount, 1);
+  assert.equal(selected.searchQuery, "模型");
+  assert.equal(selected.sortMode, "最快到期");
+  assert.equal(getState().preferences.courseViewMode, "detailed");
+
+  assert.equal(setCourseViewMode("compact"), true);
+  assert.equal(getState().preferences.assignmentViewMode, "compact");
+  assert.equal(getState().preferences.courseViewMode, "compact");
+  assert.equal(getState().preferences.courseSort, "最近到期");
+  assert.equal(setAssignmentViewMode("unknown"), false);
+  assert.equal(setCourseViewMode("unknown"), false);
 });
 
 test("進階篩選數量不包含搜尋與主狀態", () => {

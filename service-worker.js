@@ -26,6 +26,7 @@ const APP_SHELL = [
   "./js/utils/viewport.js",
   "./js/utils/preferences.js",
   "./js/utils/drafts.js",
+  "./js/utils/view-mode.js",
   "./js/components/icons.js",
   "./js/components/ui.js",
   "./js/components/feedback.js",

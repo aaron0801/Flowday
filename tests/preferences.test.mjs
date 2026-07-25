@@ -32,7 +32,9 @@ test("只持久化裝置偏好，不持久化作業資料", () => {
     greetingEnabled: false,
     theme: "light",
     assignmentSort: "優先度",
+    assignmentViewMode: "compact",
     courseSort: "最近到期",
+    courseViewMode: "compact",
     preserveAssignmentFilters: true,
     pinnedCourseIds: ["course-a", "course-a"],
     assignments: [{ id: "不得儲存" }],
@@ -43,7 +45,9 @@ test("只持久化裝置偏好，不持久化作業資料", () => {
     greetingEnabled: false,
     theme: "light",
     assignmentSort: "優先度",
+    assignmentViewMode: "compact",
     courseSort: "最近到期",
+    courseViewMode: "compact",
     preserveAssignmentFilters: true,
     pinnedCourseIds: ["course-a"],
   });
@@ -57,7 +61,9 @@ test("重新載入偏好可取得相同值", () => {
     greetingEnabled: true,
     theme: "auto",
     assignmentSort: "最快到期",
+    assignmentViewMode: "detailed",
     courseSort: "最需要處理",
+    courseViewMode: "detailed",
     preserveAssignmentFilters: false,
     pinnedCourseIds: [],
   });
@@ -66,11 +72,26 @@ test("重新載入偏好可取得相同值", () => {
     greetingEnabled: true,
     theme: "auto",
     assignmentSort: "最快到期",
+    assignmentViewMode: "detailed",
     courseSort: "最需要處理",
+    courseViewMode: "detailed",
     preserveAssignmentFilters: false,
     pinnedCourseIds: [],
   });
   delete globalThis.window;
+});
+
+test("舊版偏好會補上兩種顯示模式且保留既有設定", () => {
+  const migrated = normalizePreferences({
+    displayName: "小海",
+    theme: "dark",
+    courseSort: "最近到期",
+  });
+  assert.equal(migrated.displayName, "小海");
+  assert.equal(migrated.theme, "dark");
+  assert.equal(migrated.courseSort, "最近到期");
+  assert.equal(migrated.assignmentViewMode, "detailed");
+  assert.equal(migrated.courseViewMode, "detailed");
 });
 
 test("損毀偏好會安全回退", () => {

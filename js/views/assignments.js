@@ -1,6 +1,11 @@
 import { icon } from "../components/icons.js";
 import { showToast } from "../components/feedback.js";
-import { assignmentCard, emptyState, pageHeader } from "../components/ui.js";
+import {
+  assignmentCard,
+  compactAssignmentCard,
+  emptyState,
+  pageHeader,
+} from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCoursePicker } from "../modals/course-picker.js";
@@ -20,8 +25,10 @@ import {
   setAssignmentSearchQuery,
   setAssignmentSort,
   setAssignmentStatusFilter,
+  setAssignmentViewMode,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { captureVisibleAnchor, restoreVisibleAnchor } from "../utils/view-mode.js";
 
 let isComposing = false;
 
@@ -96,10 +103,11 @@ function emptyResultsMarkup(result) {
 }
 
 function resultsMarkup(result) {
+  const card = result.viewMode === "compact" ? compactAssignmentCard : assignmentCard;
   return result.assignments.length
     ? raw(html`
-        <div class="assignment-grid stack view-detailed">
-          ${result.assignments.map((assignment) => assignmentCard(assignment, getCourse(assignment.courseId)))}
+        <div class="assignment-grid view-${result.viewMode}">
+          ${result.assignments.map((assignment) => card(assignment, getCourse(assignment.courseId)))}
         </div>
       `)
     : emptyResultsMarkup(result);
@@ -152,6 +160,36 @@ function updateAssignmentResults(root) {
   setHTML(results, html`${resultsMarkup(result)}`);
   qs("[data-assignment-count]", root).textContent = result.countLabel;
   bindResultActions(results, root);
+}
+
+function updateAssignmentViewModeButton(root) {
+  const button = qs("[data-action='toggle-assignment-view']", root);
+  if (!button) return;
+  const compact = selectAssignmentList().viewMode === "compact";
+  const label = compact ? "切換為詳細顯示" : "切換為緊湊顯示";
+  setHTML(button, icon(compact ? "list" : "grid"));
+  button.setAttribute("aria-label", label);
+  button.setAttribute("title", label);
+  button.setAttribute("aria-pressed", String(compact));
+}
+
+function toggleAssignmentViewMode(root) {
+  const results = qs("[data-assignment-results]", root);
+  const anchor = captureVisibleAnchor(
+    results,
+    "[data-assignment-id]",
+    "assignmentId",
+  );
+  const next = selectAssignmentList().viewMode === "compact" ? "detailed" : "compact";
+  setAssignmentViewMode(next);
+  updateAssignmentResults(root);
+  updateAssignmentViewModeButton(root);
+  restoreVisibleAnchor(
+    results,
+    "[data-assignment-id]",
+    "assignmentId",
+    anchor,
+  );
 }
 
 function updateFilterButtons(root) {
@@ -293,22 +331,34 @@ export function renderAssignments(root) {
           </div>
           <div class="toolbar-row assignment-list-meta">
             <span class="muted" data-assignment-count>${state.countLabel}</span>
-            ${completedCount
-              ? raw(html`
-                  <button class="completed-inline-entry" type="button" data-action="view-completed">
-                    已完成 ${completedCount} <span aria-hidden="true">›</span>
-                  </button>
-                `)
-              : ""}
             <span class="toolbar-spacer"></span>
             <button class="sort-button" type="button" data-action="sort-assignments" aria-label="目前排序：${state.sortMode}">
-              ${state.sortMode}
+              <span data-assignment-sort-label>${state.sortMode}</span>
               <span aria-hidden="true">⌄</span>
+            </button>
+            <button
+              class="view-mode-button"
+              type="button"
+              data-action="toggle-assignment-view"
+              aria-label="${state.viewMode === "compact" ? "切換為詳細顯示" : "切換為緊湊顯示"}"
+              aria-pressed="${state.viewMode === "compact"}"
+              title="${state.viewMode === "compact" ? "切換為詳細顯示" : "切換為緊湊顯示"}"
+            >
+              ${raw(icon(state.viewMode === "compact" ? "list" : "grid"))}
             </button>
           </div>
           <div data-active-filter-row ${state.activeAdvancedFilters.length ? "" : raw("hidden")}>
             ${activeFilterMarkup(state)}
           </div>
+          ${completedCount
+            ? raw(html`
+                <div class="completed-inline-row">
+                  <button class="completed-inline-entry" type="button" data-action="view-completed">
+                    已完成 ${completedCount} <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+              `)
+            : ""}
         </div>
 
         <div data-assignment-results>
@@ -398,6 +448,9 @@ function bindAssignments(root) {
     navigate("/assignments/completed"),
   );
   qs("[data-action='sort-assignments']", root).addEventListener("click", () => openSortSheet(root));
+  qs("[data-action='toggle-assignment-view']", root).addEventListener("click", () =>
+    toggleAssignmentViewMode(root),
+  );
   updateActiveFilterRow(root);
   bindResultActions(qs("[data-assignment-results]", root), root);
 }
@@ -427,7 +480,7 @@ function openSortSheet(root) {
     button.addEventListener("click", () => {
       setAssignmentSort(button.dataset.sortOption);
       closeSheet(() => {
-        qs("[data-action='sort-assignments']", root).firstChild.textContent = button.dataset.sortOption;
+        qs("[data-assignment-sort-label]", root).textContent = button.dataset.sortOption;
         qs("[data-action='sort-assignments']", root).setAttribute(
           "aria-label",
           `目前排序：${button.dataset.sortOption}`,

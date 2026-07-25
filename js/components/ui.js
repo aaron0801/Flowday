@@ -68,6 +68,42 @@ export function assignmentCard(assignment, course) {
   `);
 }
 
+export function compactAssignmentCard(assignment, course) {
+  const due = dueLabel(assignment.dueAt, assignment.status);
+  const statusOrProgress =
+    assignment.status === "未開始"
+      ? "未開始"
+      : assignment.displayStatus === "待確認完成"
+        ? "待確認完成"
+        : assignment.progressLabel || statusLabel(assignment);
+  const ariaLabel = [
+    course?.name ?? "未分類課程",
+    assignment.title,
+    statusLabel(assignment),
+    assignment.spokenProgress,
+    due,
+  ].filter(Boolean).join("，");
+  return raw(html`
+    <article
+      class="assignment-card is-compact"
+      tabindex="0"
+      role="link"
+      data-assignment-id="${assignment.id}"
+      aria-label="${ariaLabel}"
+    >
+      <div class="compact-card-course course-line" style="${courseStyle(course)}">
+        <span class="course-dot"></span>
+        <span>${course?.name ?? "未分類課程"}</span>
+      </div>
+      <h3>${assignment.title}</h3>
+      <div class="compact-card-meta">
+        <span class="${assignment.isOverdue ? "danger-text" : ""}">${due}</span>
+        <strong>${statusOrProgress}</strong>
+      </div>
+    </article>
+  `);
+}
+
 export function emptyState({
   title,
   description,

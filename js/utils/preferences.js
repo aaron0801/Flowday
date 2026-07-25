@@ -9,6 +9,7 @@ const COURSE_SORTS = new Set([
   "課程名稱",
 ]);
 const ASSIGNMENT_SORTS = new Set(["最快到期", "最近建立", "優先度", "完成進度"]);
+const VIEW_MODES = new Set(["detailed", "compact"]);
 
 function normalizeName(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 20);
@@ -22,7 +23,13 @@ export function normalizePreferences(value = {}) {
     assignmentSort: ASSIGNMENT_SORTS.has(value.assignmentSort)
       ? value.assignmentSort
       : "最快到期",
+    assignmentViewMode: VIEW_MODES.has(value.assignmentViewMode)
+      ? value.assignmentViewMode
+      : "detailed",
     courseSort: COURSE_SORTS.has(value.courseSort) ? value.courseSort : "最需要處理",
+    courseViewMode: VIEW_MODES.has(value.courseViewMode)
+      ? value.courseViewMode
+      : "detailed",
     preserveAssignmentFilters: value.preserveAssignmentFilters === true,
     pinnedCourseIds: Array.isArray(value.pinnedCourseIds)
       ? [...new Set(value.pinnedCourseIds.filter((id) => typeof id === "string"))].slice(0, 50)

@@ -1,5 +1,5 @@
 import { initialAssignments, initialCourses, initialSettings } from "./mock-data.js";
-import { combineDateTime, getDayDistance, localDateKey, todayKey } from "./utils/date.js";
+import { combineDateTime, dueLabel, getDayDistance, localDateKey, todayKey } from "./utils/date.js";
 import { uid } from "./utils/dom.js";
 import { loadPreferences, savePreferences } from "./utils/preferences.js";
 
@@ -458,6 +458,7 @@ export function selectAssignmentList() {
     activeAdvancedFilters,
     advancedFilterCount: activeAdvancedFilters.length,
     sortMode: list.sortMode,
+    viewMode: state.preferences.assignmentViewMode ?? "detailed",
     searchOpen: list.searchOpen,
     countLabel,
     emptyReason: assignments.length
@@ -527,6 +528,12 @@ export function setAssignmentSort(sortMode) {
   state.preferences = { ...state.preferences, assignmentSort: sortMode };
   Object.assign(state.preferences, savePreferences(state.preferences));
   emit("setAssignmentSort");
+  return true;
+}
+
+export function setAssignmentViewMode(viewMode) {
+  if (!["detailed", "compact"].includes(viewMode)) return false;
+  updatePreferences({ assignmentViewMode: viewMode });
   return true;
 }
 
@@ -843,6 +850,12 @@ export function toggleCoursePin(courseId) {
   return pinned.has(courseId);
 }
 
+export function setCourseViewMode(viewMode) {
+  if (!["detailed", "compact"].includes(viewMode)) return false;
+  updatePreferences({ courseViewMode: viewMode });
+  return true;
+}
+
 function courseMetrics(courseId) {
   const assignments = selectAssignments()
     .filter((assignment) => assignment.courseId === courseId && assignment.status !== "已完成");
@@ -852,18 +865,48 @@ function courseMetrics(courseId) {
   const progressValues = assignments
     .map((assignment) => assignment.progress)
     .filter(Number.isFinite);
+  const nearest = [...assignments].sort((a, b) =>
+    compareDueDate(a, b) || compareAssignmentStable(a, b),
+  )[0] ?? null;
+  const averageProgress = progressValues.length
+    ? Math.round(progressValues.reduce((sum, value) => sum + value, 0) / progressValues.length)
+    : null;
   return {
     assignments,
+    nearest,
     overdue: distances.filter((distance) => distance < 0).length,
     dueToday: distances.filter((distance) => distance === 0).length,
     dueTomorrow: distances.filter((distance) => distance === 1).length,
     dueSoon: distances.filter((distance) => distance >= 2 && distance <= 3).length,
     highPriority: assignments.filter((assignment) => assignment.priority === "高").length,
     nearestDistance: distances.length ? Math.min(...distances) : Number.POSITIVE_INFINITY,
-    averageRemaining: progressValues.length
-      ? 100 - Math.round(progressValues.reduce((sum, value) => sum + value, 0) / progressValues.length)
-      : 100,
+    averageProgress,
+    averageRemaining: averageProgress === null ? 100 : 100 - averageProgress,
   };
+}
+
+function courseRiskSummary(metrics, sort) {
+  if (!metrics.assignments.length) return "目前沒有未完成作業";
+  if (sort === "最近到期") {
+    return metrics.nearest
+      ? dueLabel(metrics.nearest.dueAt, metrics.nearest.status)
+      : "未設定截止";
+  }
+  if (sort === "未完成最多") return `${metrics.assignments.length} 份未完成`;
+  if (sort === "高優先度最多") return `${metrics.highPriority} 份高優先`;
+  if (sort === "進度最落後") {
+    return metrics.averageProgress === null
+      ? "進度未設定"
+      : `平均 ${metrics.averageProgress}%`;
+  }
+  if (sort === "課程名稱") return `${metrics.assignments.length} 份未完成`;
+  if (metrics.overdue) return `逾期 ${metrics.overdue} 份`;
+  if (metrics.dueToday) return "今天到期";
+  if (metrics.dueTomorrow) return "明天到期";
+  if (metrics.highPriority) return `${metrics.highPriority} 份高優先`;
+  return metrics.averageProgress === null
+    ? `${metrics.assignments.length} 份未完成`
+    : `平均進度 ${metrics.averageProgress}%`;
 }
 
 function compareCourseMetrics(a, b, sort) {
@@ -904,7 +947,12 @@ export function selectSortedCourses(sort = state.preferences.courseSort ?? "最�
       return compareCourseMetrics(a, b, sort)
         || a.course.name.localeCompare(b.course.name, "zh-Hant");
     })
-    .map(({ course, metrics }) => ({ ...course, metrics, pinned: pinned.has(course.id) }));
+    .map(({ course, metrics }) => ({
+      ...course,
+      metrics,
+      pinned: pinned.has(course.id),
+      riskSummary: courseRiskSummary(metrics, sort),
+    }));
 }
 
 export function selectCompletedAssignments() {

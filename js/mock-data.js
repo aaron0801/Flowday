@@ -201,7 +201,9 @@ export const initialSettings = {
   weekStart: "monday",
   autoArchive: false,
   assignmentSort: "最快到期",
+  assignmentViewMode: "detailed",
   courseSort: "最需要處理",
+  courseViewMode: "detailed",
   preserveAssignmentFilters: false,
   pinnedCourseIds: [],
 };
