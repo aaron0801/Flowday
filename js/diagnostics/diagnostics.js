@@ -141,6 +141,8 @@ function issueRecord(input = {}) {
     courseId: input.courseId ? String(input.courseId) : null,
     reproductionSteps: sanitizeSteps(input.reproductionSteps),
     retryActionId: input.retryActionId ? String(input.retryActionId) : null,
+    userNotes: safeString(input.userNotes, 1000),
+    includeDiagnostics: input.includeDiagnostics === true,
     source: input.source === "user" ? "user" : "system",
   };
 }
@@ -288,6 +290,15 @@ export function getIssue(issueIdValue) {
   return issue ? clone(issue) : null;
 }
 
+export function filterDiagnosticIssues(issues, filter = "all", route = "") {
+  const list = Array.isArray(issues) ? issues : [];
+  if (filter === "unresolved") return list.filter((issue) => !issue.resolved);
+  if (filter === "resolved") return list.filter((issue) => issue.resolved);
+  if (filter === "critical") return list.filter((issue) => issue.severity === "嚴重");
+  if (filter === "current") return list.filter((issue) => issue.route === route);
+  return [...list];
+}
+
 export function resolveIssue(issueIdValue, resolved = true) {
   loadStoredIssues();
   const issue = memoryIssues.find((item) => item.id === issueIdValue);
@@ -363,15 +374,51 @@ export function diagnosticsSummary() {
   };
 }
 
-export function exportDiagnostics() {
+export function issueCopyText(issueOrId, { includeTechnical } = {}) {
+  const issue = typeof issueOrId === "string" ? getIssue(issueOrId) : issueOrId;
+  if (!issue) return "";
+  const shouldIncludeTechnical = includeTechnical
+    ?? (issue.source === "user" ? issue.includeDiagnostics : true);
+  const lines = [
+    issue.title,
+    `發生位置：${issue.location}`,
+    `無法操作：${issue.blockedAction}`,
+    `發生了什麼：${issue.description}`,
+    `原因：${issue.reason}`,
+    `建議：${issue.recommendation}`,
+    `狀態：${issue.resolved ? "已恢復" : "尚未解決"}`,
+    `嚴重度：${issue.severity}`,
+    `發生時間：${issue.lastOccurredAt}`,
+    `發生次數：${issue.count}`,
+  ];
+  if (issue.userNotes) lines.push(`備註：${issue.userNotes}`);
+  if (shouldIncludeTechnical) {
+    lines.push(
+      "",
+      "技術資訊",
+      `App 版本：${issue.appVersion}`,
+      `Route：${issue.route}`,
+      `模式：${issue.displayMode}`,
+      `Viewport：${issue.viewport.width ?? "未知"} × ${issue.viewport.height ?? "未知"}`,
+      `網路：${issue.networkState}`,
+      `錯誤類型：${issue.technical.name || "未提供"}`,
+      `安全摘要：${issue.technical.summary || "未提供"}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+export function exportDiagnostics({ includeTechnical = true } = {}) {
   const issues = getIssues().map((issue) => ({
     ...issue,
     assignmentId: issue.assignmentId ? "[已隱藏]" : null,
     courseId: issue.courseId ? "[已隱藏]" : null,
-    technical: {
-      name: issue.technical.name,
-      summary: safeString(issue.technical.summary),
-    },
+    technical: includeTechnical
+      ? {
+          name: issue.technical.name,
+          summary: safeString(issue.technical.summary),
+        }
+      : undefined,
   }));
   return {
     product: "Flowday",

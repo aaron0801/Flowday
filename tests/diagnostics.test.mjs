@@ -7,9 +7,11 @@ import {
   clearResolvedIssues,
   diagnosticsSummary,
   exportDiagnostics,
+  filterDiagnosticIssues,
   getIssue,
   getIssues,
   issueFingerprint,
+  issueCopyText,
   installGlobalDiagnostics,
   MAX_ISSUES,
   registerRetryAction,
@@ -203,4 +205,43 @@ test("全域捕捉會記錄 runtime error 與 promise rejection", () => {
 
   assert.equal(getIssues().some((issue) => issue.type === "runtime-error"), true);
   assert.equal(getIssues().some((issue) => issue.type === "promise-rejection"), true);
+});
+
+test("問題中心篩選可區分未解決、已恢復、嚴重與目前頁面", () => {
+  const first = reportIssue({ type: "route-error", route: "#/assignments" });
+  const second = reportIssue({ type: "render-error", route: "#/settings", severity: "嚴重" });
+  resolveIssue(first.id);
+  const issues = getIssues();
+
+  assert.deepEqual(filterDiagnosticIssues(issues, "resolved").map((issue) => issue.id), [first.id]);
+  assert.deepEqual(filterDiagnosticIssues(issues, "unresolved").map((issue) => issue.id), [second.id]);
+  assert.deepEqual(filterDiagnosticIssues(issues, "critical").map((issue) => issue.id), [second.id]);
+  assert.deepEqual(
+    filterDiagnosticIssues(issues, "current", "#/assignments").map((issue) => issue.id),
+    [first.id],
+  );
+});
+
+test("複製問題資訊時先呈現產品文案，技術資訊依隱私選擇加入", () => {
+  const systemIssue = reportIssue({
+    type: "assignment-save-failed",
+    location: "作業 → 色彩觀察紀錄 → 編輯",
+    blockedAction: "儲存修改",
+    reason: "截止日期早於目前日期",
+    recommendation: "重新確認日期後再儲存",
+    error: new TypeError("internal failure"),
+  });
+  const systemCopy = issueCopyText(systemIssue);
+  assert.match(systemCopy, /^作業編輯頁無法儲存/);
+  assert.match(systemCopy, /發生位置：作業 → 色彩觀察紀錄 → 編輯/);
+  assert.match(systemCopy, /技術資訊/);
+
+  const userIssue = reportIssue({
+    type: "user-report",
+    route: "#/courses",
+    reason: "尚未確認",
+    includeDiagnostics: false,
+    source: "user",
+  });
+  assert.doesNotMatch(issueCopyText(userIssue), /技術資訊/);
 });

@@ -12,6 +12,9 @@ import { renderAssignments } from "./views/assignments.js";
 import { renderCompletedAssignments } from "./views/completed-assignments.js";
 import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
+import { renderDiagnosticDetail } from "./views/diagnostic-detail.js";
+import { renderDiagnosticReport } from "./views/diagnostic-report.js";
+import { renderDiagnostics } from "./views/diagnostics.js";
 import { renderHome } from "./views/home.js";
 import { renderNotFound } from "./views/not-found.js";
 import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.js";
@@ -32,6 +35,9 @@ function routeLocation(route) {
     settings: "設定",
     "quick-paste": "快速貼上作業",
     "quick-paste-confirm": "快速貼上作業 → 確認",
+    diagnostics: "問題中心",
+    "diagnostic-detail": "問題中心 → 問題詳情",
+    "diagnostics-report": "問題中心 → 回報其他問題",
     "not-found": "未知頁面",
   };
   return labels[route.name] ?? "目前頁面";
@@ -77,6 +83,9 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "assignment-edit": () => renderAssignmentEdit(app, route.id),
     courses: () => renderCourses(app),
     "course-detail": () => renderCourseDetail(app, route.id),
+    diagnostics: () => renderDiagnostics(app),
+    "diagnostic-detail": () => renderDiagnosticDetail(app, route.id),
+    "diagnostics-report": () => renderDiagnosticReport(app),
     settings: () => renderSettings(app),
     "not-found": () => renderNotFound(app),
   };
@@ -88,7 +97,7 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   }
   document.body.classList.toggle(
     "is-fullscreen-route",
-    ["assignment-edit", "quick-paste", "quick-paste-confirm"].includes(route.name),
+    ["assignment-edit", "quick-paste", "quick-paste-confirm", "diagnostics-report"].includes(route.name),
   );
   hydrateIcons(app);
   updateNavigation(route.name);
@@ -100,7 +109,8 @@ function updateNavigation(routeName) {
     const active =
       item.dataset.route === routeName ||
       (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit", "completed-assignments"].includes(routeName)) ||
-      (item.dataset.route === "courses" && routeName === "course-detail");
+      (item.dataset.route === "courses" && routeName === "course-detail") ||
+      (item.dataset.route === "settings" && ["diagnostics", "diagnostic-detail", "diagnostics-report"].includes(routeName));
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");

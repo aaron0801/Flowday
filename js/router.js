@@ -3,6 +3,9 @@ import { reportIssue } from "./diagnostics/diagnostics.js";
 const routes = [
   { name: "quick-paste-confirm", pattern: /^#\/quick-paste\/confirm$/ },
   { name: "quick-paste", pattern: /^#\/quick-paste$/ },
+  { name: "diagnostics-report", pattern: /^#\/diagnostics\/report$/ },
+  { name: "diagnostic-detail", pattern: /^#\/diagnostics\/([^/]+)$/ },
+  { name: "diagnostics", pattern: /^#\/diagnostics$/ },
   { name: "assignment-edit", pattern: /^#\/assignments\/([^/]+)\/edit$/ },
   { name: "completed-assignments", pattern: /^#\/assignments\/completed$/ },
   { name: "assignment-detail", pattern: /^#\/assignments\/([^/]+)$/ },
@@ -229,6 +232,8 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
 export function fallbackRoute(routeName = currentRoute().name) {
   if (routeName === "quick-paste-confirm") return "/quick-paste";
   if (routeName === "quick-paste") return "/";
+  if (routeName === "diagnostic-detail" || routeName === "diagnostics-report") return "/diagnostics";
+  if (routeName === "diagnostics") return "/settings";
   if (routeName === "assignment-edit") {
     const assignmentId = currentRoute().id;
     return assignmentId ? `/assignments/${assignmentId}` : "/assignments";

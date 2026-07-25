@@ -1,5 +1,6 @@
 import { showToast } from "../components/feedback.js";
 import { pageHeader } from "../components/ui.js";
+import { diagnosticsSummary } from "../diagnostics/diagnostics.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
@@ -17,6 +18,7 @@ import { applyTheme } from "../utils/theme.js";
 
 export function renderSettings(root) {
   const { preferences: settings, courses, assignments } = getState();
+  const diagnosticStatus = diagnosticsSummary();
   setHTML(
     root,
     html`
@@ -139,6 +141,21 @@ export function renderSettings(root) {
         </section>
 
         <section class="page-section">
+          <div class="section-heading"><h2>系統與診斷</h2></div>
+          <div class="settings-group">
+            <button class="settings-action diagnostic-settings-action" type="button" data-action="view-diagnostics">
+              <span>系統狀態</span>
+              <span class="muted">${diagnosticStatus.status}</span>
+            </button>
+            <button class="settings-action diagnostic-settings-action" type="button" data-action="view-diagnostics">
+              <span>已檢查到的問題</span>
+              <span class="muted">${diagnosticStatus.unresolved} 項未解決</span>
+            </button>
+          </div>
+          <p class="prototype-note">操作失敗與系統異常會以可理解的方式保存在這台裝置。</p>
+        </section>
+
+        <section class="page-section">
           <div class="section-heading"><h2>資料</h2><span class="status-badge">原型</span></div>
           <div class="settings-group">
             <button class="settings-action" type="button" data-action="export-data">
@@ -184,6 +201,9 @@ function bindSettings(root) {
   qs("[data-action='view-completed-assignments']", root)?.addEventListener("click", () =>
     navigate("/assignments/completed"),
   );
+  root.querySelectorAll("[data-action='view-diagnostics']").forEach((button) => {
+    button.addEventListener("click", () => navigate("/diagnostics"));
+  });
   root.querySelectorAll("[data-setting]").forEach((input) => {
     if (input.name === "theme") return;
     input.addEventListener("change", () => {

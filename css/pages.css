@@ -783,11 +783,381 @@
   text-align: left;
 }
 
+.diagnostics-page {
+  min-width: 0;
+}
+
+.diagnostics-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+
+.diagnostic-status-card,
+.diagnostic-metric {
+  display: grid;
+  min-width: 0;
+  min-height: 4.75rem;
+  align-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.diagnostic-status-card {
+  background: var(--color-warning-soft);
+}
+
+.diagnostic-status-card.is-healthy {
+  background: var(--color-success-soft);
+}
+
+.diagnostic-status-card span,
+.diagnostic-metric span {
+  color: var(--color-text-secondary);
+  font-size: var(--text-label);
+}
+
+.diagnostic-status-card strong,
+.diagnostic-metric strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-metric:last-child strong {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.diagnostic-filter-row {
+  display: flex;
+  overflow-x: auto;
+  gap: var(--space-2);
+  margin-inline: calc(var(--space-4) * -1);
+  padding: 0 var(--space-4) var(--space-2);
+  scroll-padding-inline: var(--space-4);
+  scrollbar-width: none;
+}
+
+.diagnostic-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.diagnostic-filter-row .filter-chip {
+  min-width: max-content;
+  min-height: var(--touch-target);
+}
+
+.diagnostics-toolbar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  margin: var(--space-2) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.diagnostics-toolbar > div {
+  display: flex;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.diagnostics-toolbar .text-button {
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+
+.diagnostics-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.diagnostic-card {
+  display: grid;
+  min-width: 0;
+  min-height: 5.25rem;
+  grid-template-columns: 0.625rem minmax(0, 1fr) auto 1rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.diagnostic-card:active {
+  background: var(--color-surface-secondary);
+}
+
+.issue-severity-mark {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.issue-severity-mark.is-warning {
+  background: var(--color-warning);
+}
+
+.issue-severity-mark.is-error,
+.issue-severity-mark.is-critical {
+  background: var(--color-danger);
+}
+
+.diagnostic-card-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.diagnostic-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 700;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.diagnostic-card-location {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagnostic-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-label);
+}
+
+.diagnostic-card-status {
+  color: var(--color-danger);
+  font-size: var(--text-label);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.diagnostic-card-status.is-resolved {
+  color: var(--color-success);
+}
+
+.diagnostic-card-chevron {
+  color: var(--color-text-tertiary);
+  font-size: 1.25rem;
+}
+
+.diagnostics-privacy-note {
+  margin-top: var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.diagnostic-detail-header {
+  grid-template-columns: var(--touch-target) minmax(0, 1fr) var(--touch-target);
+}
+
+.diagnostic-detail-header h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.diagnostic-detail-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.severity-label {
+  padding: 0.3rem var(--space-2);
+  border-radius: var(--radius-label);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--text-label);
+  font-weight: 750;
+}
+
+.severity-label.is-warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.severity-label.is-error,
+.severity-label.is-critical {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.diagnostic-explanation {
+  border-block: 1px solid var(--color-divider);
+}
+
+.diagnostic-explanation > div {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4) 0;
+}
+
+.diagnostic-explanation > div + div {
+  border-top: 1px solid var(--color-divider);
+}
+
+.diagnostic-label {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  font-weight: 650;
+}
+
+.diagnostic-explanation p,
+.diagnostic-note p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-recommendation p {
+  color: var(--color-primary);
+  font-weight: 650;
+}
+
+.diagnostic-steps,
+.diagnostic-note {
+  margin-top: var(--space-5);
+}
+
+.diagnostic-steps h2,
+.diagnostic-note h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-card-title);
+}
+
+.diagnostic-steps ol {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: 1.25rem;
+  color: var(--color-text-secondary);
+}
+
+.diagnostic-timestamp {
+  margin-top: var(--space-5);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-small);
+}
+
+.diagnostic-actions {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.diagnostic-technical {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--color-divider);
+}
+
+.diagnostic-technical summary {
+  min-height: var(--touch-target);
+  padding-block: var(--space-4);
+  color: var(--color-text-secondary);
+  font-weight: 650;
+}
+
+.diagnostic-technical dl {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+}
+
+.diagnostic-technical dl > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.diagnostic-technical dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.diagnostic-technical dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-report-form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.diagnostic-consent-row {
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.diagnostic-consent-row > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.diagnostic-consent-row small {
+  color: var(--color-text-secondary);
+  font-size: var(--text-label);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.route-error-fallback {
+  display: grid;
+  min-height: min(70dvh, 34rem);
+  place-content: center;
+  justify-items: start;
+  gap: var(--space-4);
+}
+
+.route-error-fallback p {
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
 .settings-value-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.diagnostic-settings-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.diagnostic-settings-action + .diagnostic-settings-action {
+  border-top: 1px solid var(--color-divider);
 }
 
 .compact-segmented {
