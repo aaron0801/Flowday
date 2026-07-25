@@ -40,6 +40,14 @@ export function buildDiagnosticInfo({
   const health = getLastHealthResult(environment);
   const issues = diagnosticsSummary();
   const recentIssue = getIssues()[0] ?? null;
+  const layoutViewport = {
+    width: Math.round(win?.innerWidth ?? 0),
+    height: Math.round(win?.innerHeight ?? 0),
+  };
+  const visualViewport = {
+    width: Math.round(win?.visualViewport?.width ?? layoutViewport.width),
+    height: Math.round(win?.visualViewport?.height ?? layoutViewport.height),
+  };
   return {
     appVersion: APP_METADATA.appVersion,
     buildId: APP_METADATA.buildId,
@@ -51,10 +59,8 @@ export function buildDiagnosticInfo({
     route: sanitizeDiagnosticText(String(route).split("?")[0], 120),
     deviceCategory: (win?.innerWidth ?? 0) <= 600 ? "phone" : (win?.innerWidth ?? 0) <= 1024 ? "tablet" : "desktop",
     browserMode: displayMode(win),
-    viewport: {
-      width: Math.round(win?.visualViewport?.width ?? win?.innerWidth ?? 0),
-      height: Math.round(win?.visualViewport?.height ?? win?.innerHeight ?? 0),
-    },
+    viewport: layoutViewport,
+    visualViewport,
     theme: sanitizeDiagnosticText(state.preferences?.theme || "auto", 20),
     language: sanitizeDiagnosticText(nav?.language || "unknown", 30),
     online: typeof nav?.onLine === "boolean" ? nav.onLine : null,
@@ -116,6 +122,7 @@ export function diagnosticReportText(report) {
     `Device：${value.deviceCategory}`,
     `Browser Mode：${value.browserMode}`,
     `Viewport：${value.viewport?.width} × ${value.viewport?.height}`,
+    `Visual Viewport：${value.visualViewport?.width} × ${value.visualViewport?.height}`,
     `Theme：${value.theme}`,
     `Language：${value.language}`,
     `Online：${value.online}`,

@@ -9,7 +9,7 @@ test("Manifest 與 Service Worker 保持 GitHub Pages 子路徑相容", async ()
   const serviceWorker = await readFile(new URL("service-worker.js", root), "utf8");
   assert.equal(manifest.start_url, "./#/");
   assert.equal(manifest.scope, "./");
-  assert.match(serviceWorker, /flowday-shell-v15/);
+  assert.match(serviceWorker, /flowday-shell-v16/);
   for (const path of [
     "./offline.html",
     "./icons/flowday-icon-192.png",

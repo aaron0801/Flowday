@@ -141,6 +141,28 @@ export function emptyState({
   `);
 }
 
+export function missingEntityPage({
+  title,
+  heading,
+  description,
+  fallback,
+  actionLabel,
+}) {
+  return html`
+    <div class="page">
+      ${backHeader(title, fallback)}
+      <div class="empty-state card">
+        <div class="empty-state-content">
+          <div class="empty-symbol">${raw(icon("empty"))}</div>
+          <h2>${heading}</h2>
+          <p>${description}</p>
+          <a class="button primary" href="#${fallback}">${actionLabel}</a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function backHeader(title, fallback, action = "") {
   return raw(html`
     <header class="page-header back-header">

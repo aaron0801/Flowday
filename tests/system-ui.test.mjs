@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import { APP_METADATA } from "../js/metadata.js";
+import { missingEntityPage } from "../js/components/ui.js";
 import { REQUIRED_ROUTE_NAMES, ROUTES, isKnownHash } from "../js/route-definitions.js";
 
 const root = new URL("../", import.meta.url);
@@ -17,8 +18,20 @@ test("主要 route、診斷資訊與安全模式使用同一份 route 定義", (
 
 test("版本 metadata 與 Service Worker cache 名稱一致", async () => {
   const worker = await readFile(new URL("service-worker.js", root), "utf8");
+  assert.equal(APP_METADATA.appVersion, "0.2.0");
+  assert.equal(APP_METADATA.buildId, "20260725-001");
+  assert.equal(APP_METADATA.gitCommit, "000a7a4");
+  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-shell-v16");
   assert.match(APP_METADATA.gitCommit, /^[0-9a-f]{7,40}$/);
   assert.equal(worker.includes(APP_METADATA.serviceWorkerCache), true);
+});
+
+test("設定頁的關於資訊使用集中式 metadata", async () => {
+  const settings = await readFile(new URL("js/views/settings.js", root), "utf8");
+  assert.match(settings, /APP_METADATA/);
+  assert.match(settings, /shortGitCommit/);
+  assert.match(settings, /關於 Flowday/);
+  assert.doesNotMatch(settings, /版本 0\.1\.4/);
 });
 
 test("Service Worker App Shell 包含恢復與診斷核心", async () => {
@@ -58,6 +71,27 @@ test("診斷與安全操作按鈕具有可讀名稱", async () => {
   assert.match(diagnostics, /複製診斷報告/);
   assert.match(safeView, /清除暫時搜尋與篩選/);
   assert.match(safeView, /重新載入 App Shell/);
+});
+
+test("不存在的作業與課程使用共用可恢復空狀態", async () => {
+  const component = await readFile(new URL("js/components/ui.js", root), "utf8");
+  const assignmentDetail = await readFile(new URL("js/views/assignment-detail.js", root), "utf8");
+  const assignmentEdit = await readFile(new URL("js/views/assignment-edit.js", root), "utf8");
+  const courseDetail = await readFile(new URL("js/views/course-detail.js", root), "utf8");
+  assert.match(component, /export function missingEntityPage/);
+  assert.match(assignmentDetail, /missingEntityPage/);
+  assert.match(assignmentEdit, /missingEntityPage/);
+  assert.match(courseDetail, /missingEntityPage/);
+  const markup = missingEntityPage({
+    title: "找不到作業",
+    heading: "這份作業不存在",
+    description: "網址已失效",
+    fallback: "/assignments",
+    actionLabel: "返回作業列表",
+  });
+  assert.equal(typeof markup, "string");
+  assert.match(markup, /href="#\/assignments"/);
+  assert.doesNotMatch(markup, /\[object Object\]/);
 });
 
 test("Parser 核心版本維持獨立 metadata", async () => {

@@ -4,6 +4,7 @@ import {
   backHeader,
   checkMarkup,
   courseStyle,
+  missingEntityPage,
   progressMarkup,
   statusClass,
   statusLabel,
@@ -93,7 +94,13 @@ export function renderAssignmentDetail(root, assignmentId) {
     blockedAction: "查看作業內容",
     fallback: "返回作業列表重新選擇；這可能是已刪除作業的舊連結。",
   })) {
-    navigate("/assignments", { replace: true, bypassGuard: true });
+    setHTML(root, missingEntityPage({
+      title: "找不到作業",
+      heading: "這份作業不存在",
+      description: "它可能已被刪除，或目前網址已經失效。原有其他作業不受影響。",
+      fallback: "/assignments",
+      actionLabel: "返回作業列表",
+    }));
     return;
   }
 

@@ -45,6 +45,7 @@ function installWindow() {
     matchMedia: () => ({ matches: false }),
     innerWidth: 390,
     innerHeight: 844,
+    visualViewport: { width: 390, height: 518 },
   };
   return window;
 }
@@ -113,8 +114,11 @@ test("診斷資訊只輸出數量，不輸出作業與老師內容", () => {
 test("診斷純文字包含集中式版本與健康摘要", () => {
   const report = buildDiagnosticReport({ state: {}, route: "#/" });
   const text = diagnosticReportText(report);
+  assert.deepEqual(report.viewport, { width: 390, height: 844 });
+  assert.deepEqual(report.visualViewport, { width: 390, height: 518 });
   assert.match(text, new RegExp(`App Version：${APP_METADATA.appVersion.replaceAll(".", "\\.")}`));
   assert.match(text, /Git Commit：/);
+  assert.match(text, /Visual Viewport：390 × 518/);
   assert.match(text, /Health：/);
 });
 

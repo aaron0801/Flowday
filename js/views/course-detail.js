@@ -1,5 +1,10 @@
 import { icon } from "../components/icons.js";
-import { assignmentCard, backHeader, courseStyle } from "../components/ui.js";
+import {
+  assignmentCard,
+  backHeader,
+  courseStyle,
+  missingEntityPage,
+} from "../components/ui.js";
 import { guardEntity } from "../diagnostics/operations.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
@@ -17,21 +22,13 @@ export function renderCourseDetail(root, courseId) {
     blockedAction: "查看課程內容",
     fallback: "返回課程列表重新選擇；這可能是已刪除課程的舊連結。",
   })) {
-    setHTML(
-      root,
-      html`
-        <div class="page">
-          ${backHeader("找不到課程", "/courses")}
-          <div class="empty-state card">
-            <div class="empty-state-content">
-              <h2>這門課程不存在</h2>
-              <p>它可能已被清除，或網址已經失效。</p>
-              <a class="button primary" href="#/courses">返回課程列表</a>
-            </div>
-          </div>
-        </div>
-      `,
-    );
+    setHTML(root, missingEntityPage({
+      title: "找不到課程",
+      heading: "這門課程不存在",
+      description: "它可能已被刪除，或目前網址已經失效。原有其他課程不受影響。",
+      fallback: "/courses",
+      actionLabel: "返回課程列表",
+    }));
     return;
   }
 

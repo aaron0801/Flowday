@@ -61,6 +61,7 @@ export function renderDiagnosticInfo(root) {
           ${infoRow("Route", info.route)}
           ${infoRow("模式", info.browserMode)}
           ${infoRow("Viewport", `${info.viewport.width} × ${info.viewport.height}`)}
+          ${infoRow("可視區域", `${info.visualViewport.width} × ${info.visualViewport.height}`)}
           ${infoRow("主題", info.theme)}
           ${infoRow("語言", info.language)}
           ${infoRow("網路", statusText(info.online))}

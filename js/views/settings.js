@@ -9,6 +9,7 @@ import {
 import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { runOperation, runStateTransaction } from "../diagnostics/operations.js";
 import { buildDiagnosticReport } from "../diagnostics/report.js";
+import { APP_METADATA, shortGitCommit } from "../metadata.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
@@ -221,9 +222,16 @@ export function renderSettings(root) {
         </section>
 
         <section class="page-section">
-          <div class="section-heading"><h2>關於</h2></div>
+          <div class="section-heading"><h2>關於 Flowday</h2></div>
           <div class="settings-group">
-            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.4</span></div>
+            <div class="settings-row"><span>版本</span><span class="muted">${APP_METADATA.appVersion}</span></div>
+            <div class="settings-row"><span>Build</span><span class="muted">${APP_METADATA.buildId}</span></div>
+            <div class="settings-row"><span>提交</span><span class="muted">${shortGitCommit()}</span></div>
+            <div class="settings-row"><span>Parser</span><span class="muted">${APP_METADATA.parserVersion}</span></div>
+            <div class="settings-row">
+              <span>Service Worker</span>
+              <span class="muted">${APP_METADATA.serviceWorkerCache}</span>
+            </div>
             <div class="settings-row"><span>作業資料</span><span class="muted">本次開啟期間</span></div>
             <button class="settings-action" type="button" data-action="privacy">隱私說明</button>
           </div>

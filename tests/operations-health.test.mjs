@@ -7,6 +7,7 @@ import {
 } from "../js/diagnostics/diagnostics.js";
 import {
   __resetHealthCheckForTests,
+  requiresBottomSafeArea,
   runSystemHealthCheck,
 } from "../js/diagnostics/health-check.js";
 import {
@@ -129,6 +130,37 @@ test("健康檢查正常資料回傳正常", async () => {
   });
   assert.equal(result.status, "正常");
   assert.equal(result.summary.error, 0);
+});
+
+test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => {
+  assert.equal(requiresBottomSafeArea({
+    navigator: { userAgent: "Desktop Browser", platform: "MacIntel", maxTouchPoints: 0 },
+    matchMedia: () => ({ matches: false }),
+  }), false);
+  assert.equal(requiresBottomSafeArea({
+    navigator: { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 5 },
+    matchMedia: () => ({ matches: false }),
+  }), true);
+  assert.equal(requiresBottomSafeArea({
+    navigator: {
+      userAgent: "Mozilla/5.0 Macintosh AppleWebKit/605.1.15 Version/18.0 Mobile Safari/605.1.15",
+      platform: "MacIntel",
+      maxTouchPoints: 5,
+    },
+    matchMedia: () => ({ matches: false }),
+  }), true);
+  assert.equal(requiresBottomSafeArea({
+    navigator: {
+      userAgent: "Mozilla/5.0 Macintosh AppleWebKit/537.36 Chrome/126 Safari/537.36",
+      platform: "MacIntel",
+      maxTouchPoints: 5,
+    },
+    matchMedia: () => ({ matches: false }),
+  }), false);
+  assert.equal(requiresBottomSafeArea({
+    navigator: { userAgent: "Desktop Browser", standalone: true },
+    matchMedia: () => ({ matches: true }),
+  }), true);
 });
 
 test("健康檢查會辨識失效 nextTaskId 為警告", async () => {

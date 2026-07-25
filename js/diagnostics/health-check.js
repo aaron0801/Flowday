@@ -181,6 +181,20 @@ function stateChecks(state = {}) {
   return results;
 }
 
+export function requiresBottomSafeArea(win) {
+  const navigator = win?.navigator ?? {};
+  const userAgent = String(navigator.userAgent ?? "");
+  const platform = String(navigator.platform ?? "");
+  const isModernIPadSafari = platform === "MacIntel"
+    && Number(navigator.maxTouchPoints ?? 0) > 1
+    && /Safari/i.test(userAgent)
+    && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS/i.test(userAgent);
+  const isIOSFamily = /iPhone|iPad|iPod/i.test(userAgent) || isModernIPadSafari;
+  const isStandalone = navigator.standalone === true
+    || Boolean(win?.matchMedia?.("(display-mode: standalone)")?.matches);
+  return isIOSFamily || isStandalone;
+}
+
 function browserChecks(environment = {}) {
   const win = environment.window ?? globalThis.window;
   const doc = environment.document ?? globalThis.document;
@@ -219,7 +233,8 @@ function browserChecks(environment = {}) {
   ));
 
   const bottomNav = doc.querySelector(".bottom-nav");
-  const safeAreaApplied = !bottomNav
+  const safeAreaApplied = !requiresBottomSafeArea(win)
+    || !bottomNav
     || String(win.getComputedStyle?.(bottomNav)?.paddingBottom ?? "").trim() !== "0px";
   results.push(check(
     "bottom-safe-area",

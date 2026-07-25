@@ -1,5 +1,5 @@
 import { showToast } from "../components/feedback.js";
-import { bindDateSettingRows, courseStyle } from "../components/ui.js";
+import { bindDateSettingRows, courseStyle, missingEntityPage } from "../components/ui.js";
 import { guardEntity } from "../diagnostics/operations.js";
 import {
   FORM_LIMITS,
@@ -100,7 +100,13 @@ export function renderAssignmentEdit(root, assignmentId) {
     blockedAction: "編輯作業",
     fallback: "返回作業列表重新選擇；未儲存內容不會覆蓋其他作業。",
   })) {
-    navigate("/assignments", { replace: true, bypassGuard: true });
+    setHTML(root, missingEntityPage({
+      title: "無法編輯作業",
+      heading: "這份作業不存在",
+      description: "它可能已被刪除，因此無法儲存修改。原有其他作業不受影響。",
+      fallback: "/assignments",
+      actionLabel: "返回作業列表",
+    }));
     return;
   }
   const course = getCourse(assignment.courseId);

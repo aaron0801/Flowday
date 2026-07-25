@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。版本 0.1.4 強化作業／課程顯示密度、篩選可見性、狀態規則、空狀態與 iPhone 操作體驗，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
+Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。版本 0.2.0 加入可理解的問題中心、集中式操作保護、系統健康檢查、安全模式與隱私清理後的診斷報告，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
 
 ## 啟動方式
 
@@ -50,6 +50,12 @@ http://localhost:4173
 - 稱呼、首頁問候、顯示主題、作業／課程排序、顯示模式、篩選保留與課程置頂的版本化裝置偏好
 - 課程內快速貼上／手動新增，以及所有課程選擇器內直接建立課程
 - 自訂底部抽屜、確認視窗、錯誤提示與空狀態
+- 集中式安全操作層，涵蓋防重複提交、逾時、過期結果取消、交易回復與安全重試
+- 問題中心，以「發生位置、無法操作、原因、建議」呈現，並支援去重、發生次數、恢復與技術摘要
+- 系統健康檢查，檢查 route、中央資料關聯、偏好、PWA App Shell、儲存空間、必要 DOM、水平溢位與安全區
+- 安全模式與啟動恢復，不清除作業、課程、Parser 原始內容、稱呼或其他重要資料
+- 診斷資訊與一鍵報告，僅輸出版本、裝置類別、數量與錯誤摘要，不包含完整作業、老師姓名或公告全文
+- 集中式版本與建置資訊：App 0.2.0、Build 20260725-001、Service Worker flowday-shell-v16
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
 - 192px／512px／Apple Touch Icon、Manifest、Service Worker、App Shell 與離線頁
@@ -77,10 +83,13 @@ service-worker.js          App Shell 快取與離線載入
 css/                       設計變數、元件、版面、主題與響應式樣式
 icons/                     Flowday PWA 圖示
 js/app.js                  啟動、頁面切換與 Service Worker 註冊
-js/router.js               Hash 路由
+js/metadata.js             App、Build、提交、Service Worker 與 schema 版本單一來源
+js/route-definitions.js    路由登錄與必要路由清單
+js/router.js               Hash 路由、Overlay history 與過期操作取消
 js/state.js                記憶體狀態與資料操作
 js/mock-data.js            中文課程與作業假資料
 js/components/             共用視覺與提示元件
+js/diagnostics/            操作保護、問題中心、健康檢查、安全模式與診斷報告
 js/views/                  各主要頁面
 js/modals/                 表單、確認與底部抽屜
 js/utils/                  安全 HTML、日期與主題工具
@@ -103,4 +112,4 @@ tests/                     日期、中央 state 與 parser 測試
 node --test tests/*.test.mjs
 ```
 
-版本 0.1.4 保留 136 組 Parser regression，並加入日期、偏好遷移、中央狀態、篩選分離、顯示模式、捲動錨點及 100 份作業／30 門課程效能測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
+版本 0.2.0 保留 136 組 Parser regression，並涵蓋日期、偏好遷移、中央狀態、操作逾時與回復、健康檢查、安全模式、診斷隱私、版本一致性、safe-area 及 100 份作業／30 門課程效能測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
