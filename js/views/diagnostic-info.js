@@ -84,6 +84,24 @@ export function renderDiagnosticInfo(root) {
         </dl>
       </section>
 
+      <section class="page-section">
+        <div class="section-heading"><h2>校務行事曆</h2></div>
+        <dl class="diagnostic-info-list">
+          ${infoRow("功能", info.schoolCalendar.enabled ? "啟用" : "停用")}
+          ${infoRow("學校 ID", info.schoolCalendar.schoolId)}
+          ${infoRow("學年度", info.schoolCalendar.academicYear)}
+          ${infoRow("資料版本", info.schoolCalendar.sourceRevision)}
+          ${infoRow("官方更新", info.schoolCalendar.sourceUpdatedAt)}
+          ${infoRow("事件", `${info.schoolCalendar.eventCount} 項`)}
+          ${infoRow("隱藏", `${info.schoolCalendar.hiddenEventCount} 項`)}
+          ${infoRow("官方變更", `${info.schoolCalendar.sourceChangedCount} 項`)}
+          ${infoRow("最近匯入", info.schoolCalendar.lastImportAt)}
+          ${infoRow("最近提醒檢查", info.schoolCalendar.lastReminderCheck)}
+          ${infoRow("ICS 匯出", info.schoolCalendar.icsExportSupported ? "支援" : "需手動儲存")}
+          ${infoRow("背景推播", "未啟用；App 關閉時使用 Apple 行事曆提醒")}
+        </dl>
+      </section>
+
       <div class="diagnostic-actions">
         <button class="button primary full" type="button" data-run-health-check>
           立即執行系統檢查

@@ -1,4 +1,6 @@
 import { APP_METADATA } from "../metadata.js";
+import { schoolCalendarNotificationCapability } from "../school-calendar/reminders.js";
+import { schoolCalendarMetrics } from "../school-calendar/store.js";
 import { diagnosticsSummary, getIssues, reportIssue } from "./diagnostics.js";
 import { getLastHealthResult } from "./health-check.js";
 
@@ -40,6 +42,8 @@ export function buildDiagnosticInfo({
   const health = getLastHealthResult(environment);
   const issues = diagnosticsSummary();
   const recentIssue = getIssues()[0] ?? null;
+  const schoolCalendar = schoolCalendarMetrics();
+  const schoolCalendarCapability = schoolCalendarNotificationCapability(environment);
   const layoutViewport = {
     width: Math.round(win?.innerWidth ?? 0),
     height: Math.round(win?.innerHeight ?? 0),
@@ -80,6 +84,12 @@ export function buildDiagnosticInfo({
     viewModes: {
       assignments: state.preferences?.assignmentViewMode || "detailed",
       courses: state.preferences?.courseViewMode || "detailed",
+    },
+    schoolCalendar: {
+      ...schoolCalendar,
+      icsExportSupported: schoolCalendar.icsExportSupported,
+      webPushSupported: schoolCalendarCapability.pushSupported,
+      backgroundDeliveryAvailable: false,
     },
     health: health
       ? {
@@ -130,6 +140,10 @@ export function diagnosticReportText(report) {
     `Cache Version：${value.cacheVersion}`,
     `Route：${value.route}`,
     `Entities：courses ${value.entityCounts?.courses}, assignments ${value.entityCounts?.assignments}, tasks ${value.entityCounts?.tasks}, deliverables ${value.entityCounts?.deliverables}`,
+    `School Calendar：enabled ${value.schoolCalendar?.enabled}, school ${value.schoolCalendar?.schoolId || "none"}, academic year ${value.schoolCalendar?.academicYear || "none"}, events ${value.schoolCalendar?.eventCount || 0}, hidden ${value.schoolCalendar?.hiddenEventCount || 0}`,
+    `School Calendar Source：${value.schoolCalendar?.sourceRevision || "not loaded"} (${value.schoolCalendar?.sourceUpdatedAt || "unknown"})`,
+    `School Calendar Reminder Check：${value.schoolCalendar?.lastReminderCheck || "not checked"}`,
+    `ICS Export：${value.schoolCalendar?.icsExportSupported}`,
     `Issues：total ${value.issueSummary?.total}, unresolved ${value.issueSummary?.unresolved}, critical ${value.issueSummary?.critical}`,
     `Health：${value.health?.status} (${value.health?.checkedAt || "not checked"})`,
     "",

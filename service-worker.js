@@ -30,6 +30,13 @@ const APP_SHELL = [
   "./js/diagnostics/startup-recovery.js",
   "./js/diagnostics/report.js",
   "./js/diagnostics/validation.js",
+  "./js/school-calendar/constants.js",
+  "./js/school-calendar/fingerprint.js",
+  "./js/school-calendar/schema.js",
+  "./js/school-calendar/store.js",
+  "./js/school-calendar/selectors.js",
+  "./js/school-calendar/reminders.js",
+  "./js/school-calendar/ics.js",
   "./js/utils/dom.js",
   "./js/utils/date.js",
   "./js/utils/theme.js",
@@ -53,6 +60,7 @@ const APP_SHELL = [
   "./js/views/diagnostic-info.js",
   "./js/views/diagnostic-report.js",
   "./js/views/safe-mode.js",
+  "./js/views/school-calendar.js",
   "./js/views/not-found.js",
   "./js/views/quick-paste.js",
   "./js/parser/assignment-parser.js",
@@ -76,7 +84,8 @@ const APP_SHELL = [
   "./js/modals/course-form.js",
   "./js/modals/course-picker.js",
   "./js/modals/task-actions.js",
-  "./js/modals/reschedule.js"
+  "./js/modals/reschedule.js",
+  "./data/school-calendars/stust-115.json"
 ];
 
 self.addEventListener("install", (event) => {

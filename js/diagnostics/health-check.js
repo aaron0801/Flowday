@@ -1,5 +1,8 @@
 import { APP_METADATA } from "../metadata.js";
 import { REQUIRED_ROUTE_NAMES, ROUTES } from "../route-definitions.js";
+import { SCHOOL_CALENDAR_DATA_VERSION } from "../school-calendar/constants.js";
+import { validateSchoolCalendarEvent } from "../school-calendar/schema.js";
+import { getSchoolCalendarState } from "../school-calendar/store.js";
 import {
   DIAGNOSTICS_STORAGE_KEY,
   diagnosticsSummary,
@@ -17,8 +20,8 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function check(id, ok, severity, title, details, recommendation) {
-  return { id, ok: Boolean(ok), severity, title, details, recommendation };
+function check(id, ok, severity, title, details, recommendation, issueType = "health-check") {
+  return { id, ok: Boolean(ok), severity, title, details, recommendation, issueType };
 }
 
 function isValidDateTime(value) {
@@ -181,6 +184,65 @@ function stateChecks(state = {}) {
   return results;
 }
 
+function schoolCalendarChecks() {
+  const calendar = getSchoolCalendarState();
+  const results = [];
+  const browserRuntime = typeof globalThis.window !== "undefined";
+  results.push(check(
+    "school-calendar-ready",
+    calendar.ready || !browserRuntime,
+    "錯誤",
+    "校務行事曆尚未載入",
+    calendar.ready
+      ? "App 內校務資料已載入"
+      : browserRuntime
+        ? "南臺科技大學校務資料尚未完成載入"
+        : "非瀏覽器測試環境不執行啟動載入",
+    "到設定重新載入 App 內已驗證的官方資料。",
+    "school-calendar-import",
+  ));
+  if (!calendar.ready) return results;
+
+  const invalid = calendar.events.filter((event) => !validateSchoolCalendarEvent(event).ok);
+  results.push(check(
+    "school-calendar-dates",
+    invalid.length === 0,
+    "錯誤",
+    "部分校務事件日期無法使用",
+    invalid.length ? `${invalid.length} 筆官方事件格式或日期區間不正確` : "校務事件日期與必要欄位皆有效",
+    "保留官方原文並查看問題詳情，不要自行推測日期。",
+    "school-calendar-invalid-date",
+  ));
+
+  const ids = new Set();
+  const fingerprints = new Set();
+  const duplicates = calendar.events.filter((event) => {
+    const duplicate = ids.has(event.id) || fingerprints.has(event.sourceFingerprint);
+    ids.add(event.id);
+    fingerprints.add(event.sourceFingerprint);
+    return duplicate;
+  });
+  results.push(check(
+    "school-calendar-duplicates",
+    duplicates.length === 0,
+    "錯誤",
+    "校務事件出現重複",
+    duplicates.length ? `${duplicates.length} 筆事件識別碼或來源指紋重複` : "校務事件識別碼與來源指紋皆唯一",
+    "重新載入 App 內資料；使用者狀態不會被刪除。",
+    "school-calendar-duplicate",
+  ));
+  results.push(check(
+    "school-calendar-source-version",
+    calendar.metadata?.sourceRevision === SCHOOL_CALENDAR_DATA_VERSION,
+    "警告",
+    "校務資料版本需要更新",
+    `目前資料版本：${calendar.metadata?.sourceRevision ?? "未載入"}`,
+    "重新載入 App Shell，再到設定重新載入校務資料。",
+    "school-calendar-source-version",
+  ));
+  return results;
+}
+
 export function requiresBottomSafeArea(win) {
   const navigator = win?.navigator ?? {};
   const userAgent = String(navigator.userAgent ?? "");
@@ -323,7 +385,7 @@ function syncHealthIssues(results) {
       return;
     }
     reportIssue({
-      type: "health-check",
+      type: result.issueType ?? "health-check",
       fingerprint,
       title: result.title,
       location: "設定 → 系統與診斷 → 系統檢查",
@@ -345,6 +407,7 @@ async function assetChecks(environment = {}) {
     ["icon-192", "./icons/flowday-icon-192.png", "192 圖示"],
     ["icon-512", "./icons/flowday-icon-512.png", "512 圖示"],
     ["apple-icon", "./icons/apple-touch-icon.png", "Apple Touch Icon"],
+    ["school-calendar-data", "./data/school-calendars/stust-115.json", "校務行事曆資料"],
   ];
   const checks = await Promise.all(assets.map(async ([id, path, label]) => {
     try {
@@ -399,6 +462,8 @@ async function assetChecks(environment = {}) {
       "./offline.html",
       "./js/app.js",
       "./js/views/safe-mode.js",
+      "./js/views/school-calendar.js",
+      "./data/school-calendars/stust-115.json",
     ].every((path) => workerText.includes(path));
     checks.push(check(
       "service-worker-version",
@@ -454,6 +519,7 @@ export async function runSystemHealthCheck({
   try {
     const checks = [
       ...stateChecks(state),
+      ...schoolCalendarChecks(),
       ...browserChecks(environment),
       ...await assetChecks(environment),
     ];

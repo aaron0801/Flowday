@@ -10,6 +10,15 @@ import {
 import { openAddMenu } from "../modals/add-menu.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import { CATEGORY_LABELS, IMPORTANCE_LABELS } from "../school-calendar/constants.js";
+import {
+  schoolEventDateLabel,
+  schoolEventDistanceLabel,
+} from "../school-calendar/selectors.js";
+import {
+  selectHomeSchoolReminders,
+  setSchoolCalendarUi,
+} from "../school-calendar/store.js";
 import {
   completeAssignment,
   getAssignment,
@@ -146,6 +155,38 @@ function renderUpcoming(assignments) {
     : raw(html`<div class="card note-card"><p>接下來 7 天沒有其他作業到期。</p></div>`);
 }
 
+function renderSchoolCalendarReminders() {
+  const events = selectHomeSchoolReminders(3);
+  if (!events.length) {
+    return raw(html`
+      <div class="school-reminder-empty card">
+        <p>目前沒有近期需要處理的校務事件。</p>
+      </div>
+    `);
+  }
+  return raw(html`
+    <div class="home-school-reminders">
+      ${events.map((event) => raw(html`
+        <button
+          class="home-school-reminder"
+          type="button"
+          data-home-school-event="${event.id}"
+          aria-label="${event.title}，${schoolEventDateLabel(event, { includeYear: true })}，${IMPORTANCE_LABELS[event.importance]}"
+        >
+          <span class="home-school-reminder-main">
+            <strong>${event.title}</strong>
+            <small>${schoolEventDateLabel(event)}・${schoolEventDistanceLabel(event)}</small>
+          </span>
+          <span class="home-school-reminder-meta">
+            ${IMPORTANCE_LABELS[event.importance]}
+            <small>${CATEGORY_LABELS[event.category]}</small>
+          </span>
+        </button>
+      `))}
+    </div>
+  `);
+}
+
 export function renderHome(root) {
   const { assignments, preferences, ui } = getState();
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
@@ -204,6 +245,16 @@ export function renderHome(root) {
             `)
           : ""}
 
+        <section class="page-section school-reminder-section">
+          <div class="section-heading">
+            <h2>校務提醒</h2>
+            <button class="text-button" type="button" data-action="view-school-calendar">
+              查看全部
+            </button>
+          </div>
+          ${renderSchoolCalendarReminders()}
+        </section>
+
         ${overdue.length
           ? raw(html`
               <section class="page-section">
@@ -237,6 +288,15 @@ function bindHome(root) {
   qs("[data-action='view-all-upcoming']", root)?.addEventListener("click", () =>
     navigate("/assignments"),
   );
+  qs("[data-action='view-school-calendar']", root)?.addEventListener("click", () =>
+    navigate("/school-calendar"),
+  );
+  root.querySelectorAll("[data-home-school-event]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setSchoolCalendarUi({ filter: "all", searchQuery: "", selectedDate: "" });
+      navigate("/school-calendar");
+    });
+  });
   qs("[data-action='scroll-upcoming']", root)?.addEventListener("click", () =>
     qs("#upcoming-section", root)?.scrollIntoView({ behavior: "smooth" }),
   );

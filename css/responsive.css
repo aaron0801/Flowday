@@ -40,6 +40,33 @@
   .compact-actions .button {
     flex: 1 1 calc(50% - var(--space-2));
   }
+
+  .school-semester-switch label,
+  .school-calendar-page .segmented label {
+    padding-inline: var(--space-2);
+    font-size: var(--text-label);
+  }
+
+  .home-school-reminder {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-school-reminder-meta {
+    display: flex;
+    justify-items: start;
+    gap: var(--space-2);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 31rem) {
+  .school-calendar-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 1fr);
+  }
+
+  .school-calendar-filter-scroll,
+  .school-semester-switch {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (display-mode: standalone) {

@@ -13,6 +13,22 @@ import { APP_METADATA, shortGitCommit } from "../metadata.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
+  AUDIENCE_LABELS,
+  CATEGORY_LABELS,
+  IMPORTANCE_LABELS,
+  SCHOOL_EVENT_CATEGORIES,
+  SCHOOL_EVENT_IMPORTANCE,
+  SCHOOL_PROFILE,
+} from "../school-calendar/constants.js";
+import { downloadSchoolCalendarIcs } from "../school-calendar/ics.js";
+import { schoolCalendarNotificationCapability } from "../school-calendar/reminders.js";
+import {
+  getSchoolCalendarState,
+  reloadSchoolCalendarData,
+  schoolCalendarMetrics,
+  updateSchoolCalendarPreferences,
+} from "../school-calendar/store.js";
+import {
   clearAllData,
   exportSnapshot,
   getState,
@@ -21,7 +37,7 @@ import {
   updatePreferences,
   updateSetting,
 } from "../state.js";
-import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 import { localDateKey } from "../utils/date.js";
 import { applyTheme } from "../utils/theme.js";
 
@@ -29,6 +45,10 @@ export function renderSettings(root) {
   const { preferences: settings, courses, assignments } = getState();
   const diagnosticStatus = diagnosticsSummary();
   const systemHealth = healthSummary();
+  const schoolCalendar = getSchoolCalendarState();
+  const schoolMetrics = schoolCalendarMetrics();
+  const schoolSourceUrl = safeExternalUrl(schoolCalendar.metadata?.sourcePageUrl);
+  const notificationCapability = schoolCalendarNotificationCapability();
   setHTML(
     root,
     html`
@@ -151,6 +171,58 @@ export function renderSettings(root) {
         </section>
 
         <section class="page-section">
+          <div class="section-heading"><h2>學校與校務行事曆</h2></div>
+          <div class="settings-group">
+            <div class="settings-row"><span>學校</span><span class="muted">${SCHOOL_PROFILE.schoolName}</span></div>
+            <div class="settings-row"><span>學制</span><span class="muted">${SCHOOL_PROFILE.educationSystem}</span></div>
+            <div class="settings-row"><span>身分</span><span class="muted">${SCHOOL_PROFILE.identity}</span></div>
+            <div class="settings-row"><span>學年度</span><span class="muted">${SCHOOL_PROFILE.academicYear}</span></div>
+            <div class="settings-row"><span>官方更新</span><span class="muted">${schoolMetrics.sourceUpdatedAt ?? "尚未載入"}</span></div>
+            <div class="settings-row"><span>最近匯入</span><span class="muted">${schoolMetrics.lastImportAt ? schoolMetrics.lastImportAt.slice(0, 10) : "尚未載入"}</span></div>
+            <div class="settings-row"><span>事件數量</span><span class="muted">${schoolMetrics.eventCount} 項</span></div>
+            <div class="settings-row"><span>已隱藏</span><span class="muted">${schoolMetrics.hiddenEventCount} 項</span></div>
+            <div class="settings-row">
+              <span>顯示其他學制事件</span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  data-school-setting="showOtherAudiences"
+                  ${schoolCalendar.preferences.showOtherAudiences ? raw("checked") : ""}
+                  aria-label="顯示研究所、進修部與 EMBA 等其他學制事件"
+                />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <button class="settings-action" type="button" data-action="view-school-calendar">
+              查看校務行事曆
+            </button>
+            <button class="settings-action" type="button" data-action="export-school-calendar">
+              匯出 Apple 行事曆
+            </button>
+            <button class="settings-action" type="button" data-action="reload-school-calendar">
+              重新載入官方資料
+            </button>
+            <button class="settings-action" type="button" data-action="manage-school-event-types">
+              管理事件類型
+            </button>
+            <button class="settings-action" type="button" data-action="manage-school-reminders">
+              管理提醒
+            </button>
+            ${schoolSourceUrl
+              ? raw(html`
+                  <a class="settings-action" href="${schoolSourceUrl}" target="_blank" rel="noopener noreferrer">
+                    查看官方來源
+                  </a>
+                `)
+              : ""}
+          </div>
+          <p class="prototype-note">
+            預設顯示${SCHOOL_PROFILE.defaultAudiences.map((value) => AUDIENCE_LABELS[value]).join("、")}事件；
+            ${notificationCapability.explanation}
+          </p>
+        </section>
+
+        <section class="page-section">
           <div class="section-heading"><h2>系統與診斷</h2></div>
           <div class="settings-group">
             <button class="settings-action diagnostic-settings-action" type="button" data-action="view-diagnostics">
@@ -260,6 +332,28 @@ function bindSettings(root) {
   qs("[data-action='diagnostic-info']", root)?.addEventListener("click", () =>
     navigate("/diagnostics/info"),
   );
+  qs("[data-action='view-school-calendar']", root)?.addEventListener("click", () =>
+    navigate("/school-calendar"),
+  );
+  qs("[data-action='export-school-calendar']", root)?.addEventListener("click", exportSchoolCalendar);
+  qs("[data-action='reload-school-calendar']", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "重新載入中…";
+    const ok = await reloadSchoolCalendarData();
+    showToast(ok ? "已重新載入 App 內的官方資料" : "官方資料目前無法重新載入");
+    renderSettings(root);
+  });
+  qs("[data-action='manage-school-event-types']", root)?.addEventListener("click", () =>
+    openSchoolEventTypeSettings(root),
+  );
+  qs("[data-action='manage-school-reminders']", root)?.addEventListener("click", () =>
+    openSchoolReminderSettings(root),
+  );
+  qs("[data-school-setting='showOtherAudiences']", root)?.addEventListener("change", (event) => {
+    updateSchoolCalendarPreferences({ showOtherAudiences: event.currentTarget.checked });
+    showToast(event.currentTarget.checked ? "已顯示其他學制事件" : "已恢復預設學制篩選");
+  });
   qs("[data-action='run-health-check']", root)?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
@@ -373,6 +467,130 @@ function exportDiagnosticData() {
   if (result.ok) showToast("診斷報告已匯出");
 }
 
+function exportSchoolCalendar() {
+  const events = getSchoolCalendarState().events.filter((event) => !event.isHidden);
+  try {
+    const result = downloadSchoolCalendarIcs(events, {
+      filename: "flowday-stust-115-full-year.ics",
+    });
+    if (result.ok) {
+      showToast("已建立 Apple 行事曆檔案");
+      return;
+    }
+    const sheet = openSheet({
+      title: "手動儲存 Apple 行事曆",
+      body: html`
+        <p>目前瀏覽器無法直接下載。請手動選取內容，儲存成 .ics 檔案後以 Apple 行事曆開啟。</p>
+        <textarea class="school-ics-fallback" readonly>${result.content}</textarea>
+      `,
+    });
+    qs("textarea", sheet)?.focus();
+    reportIssue({
+      type: "school-calendar-export",
+      location: "設定 → 學校與校務行事曆",
+      blockedAction: "直接下載 Apple 行事曆檔案",
+      reason: "目前 Safari 環境不支援 Blob 檔案下載",
+      recommendation: "使用畫面提供的內容手動儲存成 .ics，或改在 Safari 中操作。",
+    });
+  } catch (error) {
+    reportIssue({
+      type: "school-calendar-export",
+      location: "設定 → 學校與校務行事曆",
+      blockedAction: "匯出 Apple 行事曆",
+      reason: "ICS 檔案建立期間發生中斷",
+      recommendation: "校務事件不會遺失；請重新嘗試匯出。",
+      error,
+    });
+    showToast("目前無法匯出 Apple 行事曆");
+  }
+}
+
+function openSchoolEventTypeSettings(root) {
+  const calendar = getSchoolCalendarState();
+  const hidden = new Set(calendar.preferences.hiddenCategories);
+  const sheet = openSheet({
+    title: "管理事件類型",
+    body: html`
+      <div class="school-settings-checklist">
+        <p>關閉的類型不會從官方資料刪除，可隨時恢復顯示。</p>
+        ${SCHOOL_EVENT_CATEGORIES.map((category) => raw(html`
+          <label class="settings-row">
+            <span>${CATEGORY_LABELS[category]}</span>
+            <input type="checkbox" value="${category}" ${hidden.has(category) ? "" : raw("checked")} />
+          </label>
+        `))}
+      </div>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-school-types-cancel>取消</button>
+      <button class="button primary" type="button" data-school-types-save>儲存</button>
+    `,
+  });
+  qs("[data-school-types-cancel]", sheet)?.addEventListener("click", () => closeSheet());
+  qs("[data-school-types-save]", sheet)?.addEventListener("click", () => {
+    const visible = new Set(
+      [...sheet.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value),
+    );
+    updateSchoolCalendarPreferences({
+      hiddenCategories: SCHOOL_EVENT_CATEGORIES.filter((category) => !visible.has(category)),
+    });
+    closeSheet(() => {
+      renderSettings(root);
+      showToast("校務事件類型已更新");
+    });
+  });
+}
+
+function openSchoolReminderSettings(root) {
+  const calendar = getSchoolCalendarState();
+  const offsets = [14, 7, 3, 1, 0];
+  const sheet = openSheet({
+    title: "管理校務提醒",
+    body: html`
+      <div class="school-reminder-defaults">
+        <p>此設定套用到尚未個別調整的事件。App 完全關閉時，請使用 Apple 行事曆的提醒。</p>
+        ${SCHOOL_EVENT_IMPORTANCE.map((importance) => raw(html`
+          <fieldset data-reminder-importance="${importance}">
+            <legend>${IMPORTANCE_LABELS[importance]}</legend>
+            <div class="school-reminder-offsets">
+              ${offsets.map((offset) => raw(html`
+                <label>
+                  <input
+                    type="checkbox"
+                    value="${offset}"
+                    ${calendar.preferences.reminderDefaults[importance].includes(offset) ? raw("checked") : ""}
+                  />
+                  ${offset ? `${offset} 天前` : "當天"}
+                </label>
+              `))}
+            </div>
+          </fieldset>
+        `))}
+      </div>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-school-reminders-cancel>取消</button>
+      <button class="button primary" type="button" data-school-reminders-save>儲存</button>
+    `,
+  });
+  qs("[data-school-reminders-cancel]", sheet)?.addEventListener("click", () => closeSheet());
+  qs("[data-school-reminders-save]", sheet)?.addEventListener("click", () => {
+    const reminderDefaults = Object.fromEntries(SCHOOL_EVENT_IMPORTANCE.map((importance) => {
+      const fieldset = qs(`[data-reminder-importance="${importance}"]`, sheet);
+      return [
+        importance,
+        [...fieldset.querySelectorAll('input[type="checkbox"]:checked')]
+          .map((input) => Number(input.value)),
+      ];
+    }));
+    updateSchoolCalendarPreferences({ reminderDefaults });
+    closeSheet(() => {
+      renderSettings(root);
+      showToast("校務提醒偏好已更新");
+    });
+  });
+}
+
 async function importData(input, root) {
   const file = input.files?.[0];
   if (!file) return;
@@ -419,7 +637,7 @@ function openPrivacy() {
         </div>
         <div>
           <h3>資料範圍</h3>
-          <p>課程與作業只保留在目前記憶體；稱呼、首頁問候與主題會以版本化偏好儲存在這台裝置。</p>
+          <p>課程與作業只保留在目前記憶體；稱呼、首頁問候、主題與校務事件的已處理、隱藏及提醒狀態會以版本化資料儲存在這台裝置。</p>
         </div>
         <div>
           <h3>外部連結</h3>

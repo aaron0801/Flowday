@@ -21,6 +21,11 @@ import {
   navigate,
   setNavigationGuard,
 } from "./router.js";
+import { startSchoolCalendarReminderChecks } from "./school-calendar/reminders.js";
+import {
+  initializeSchoolCalendar,
+  subscribeSchoolCalendar,
+} from "./school-calendar/store.js";
 import { getState, prepareAssignmentListForRoute } from "./state.js";
 import { qs } from "./utils/dom.js";
 import { applyTheme } from "./utils/theme.js";
@@ -39,6 +44,7 @@ import { renderHome } from "./views/home.js";
 import { renderNotFound } from "./views/not-found.js";
 import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.js";
 import { renderSafeMode } from "./views/safe-mode.js";
+import { renderSchoolCalendar } from "./views/school-calendar.js";
 import { renderSettings } from "./views/settings.js";
 
 const app = qs("#app");
@@ -61,6 +67,7 @@ function routeLocation(route) {
     "diagnostic-info": "設定 → 系統與診斷 → 診斷資訊",
     "diagnostics-report": "問題中心 → 回報其他問題",
     "safe-mode": "安全模式",
+    "school-calendar": "校務行事曆",
     "not-found": "未知頁面",
   };
   return labels[route.name] ?? "目前頁面";
@@ -111,6 +118,7 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "diagnostic-info": () => renderDiagnosticInfo(app),
     "diagnostics-report": () => renderDiagnosticReport(app),
     "safe-mode": () => renderSafeMode(app),
+    "school-calendar": () => renderSchoolCalendar(app),
     settings: () => renderSettings(app),
     "not-found": () => renderNotFound(app),
   };
@@ -147,7 +155,13 @@ function updateNavigation(routeName) {
       item.dataset.route === routeName ||
       (item.dataset.route === "assignments" && ["assignment-detail", "assignment-edit", "completed-assignments"].includes(routeName)) ||
       (item.dataset.route === "courses" && routeName === "course-detail") ||
-      (item.dataset.route === "settings" && ["diagnostics", "diagnostic-detail", "diagnostic-info", "diagnostics-report"].includes(routeName));
+      (item.dataset.route === "settings" && [
+        "diagnostics",
+        "diagnostic-detail",
+        "diagnostic-info",
+        "diagnostics-report",
+        "school-calendar",
+      ].includes(routeName));
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -201,6 +215,42 @@ if (startup.safeMode || safeModeState().active) {
 }
 markStartupReady(currentRoute().hash);
 window.addEventListener("pagehide", () => markCleanShutdown(currentRoute().hash));
+
+let schoolCalendarReminderCleanup = null;
+subscribeSchoolCalendar((_calendar, action) => {
+  if (!["initialize", "reload"].includes(action)) return;
+  if (["home", "school-calendar", "settings", "diagnostic-info"].includes(currentRoute().name)) {
+    renderRoute({ route: currentRoute(), scrollY: window.scrollY });
+  }
+});
+initializeSchoolCalendar().then((ready) => {
+  if (!ready) return;
+  schoolCalendarReminderCleanup?.();
+  schoolCalendarReminderCleanup = startSchoolCalendarReminderChecks({
+    onReminders: (reminders) => {
+      const first = reminders[0]?.event;
+      const message = reminders.length === 1
+        ? `${first.title}：${reminders[0].offset ? `${reminders[0].offset} 天後` : "今天"}`
+        : `有 ${reminders.length} 項校務提醒需要確認`;
+      showToast(message, {
+        actionLabel: "查看",
+        onAction: () => navigate("/school-calendar"),
+      });
+      if (currentRoute().name === "home") {
+        renderRoute({ route: currentRoute(), scrollY: window.scrollY });
+      }
+    },
+  });
+}).catch((error) => {
+  reportIssue({
+    type: "school-calendar-import",
+    location: "Flowday 啟動 → 校務行事曆",
+    blockedAction: "啟用校務提醒",
+    reason: "校務行事曆的啟動流程沒有完成",
+    recommendation: "作業功能仍可使用；可到設定重新載入校務資料。",
+    error,
+  });
+});
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {

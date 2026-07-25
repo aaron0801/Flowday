@@ -6,6 +6,7 @@ export const ROUTES = Object.freeze([
   { name: "diagnostic-info", pattern: /^#\/diagnostics\/info$/ },
   { name: "diagnostic-detail", pattern: /^#\/diagnostics\/([^/]+)$/ },
   { name: "diagnostics", pattern: /^#\/diagnostics$/ },
+  { name: "school-calendar", pattern: /^#\/school-calendar$/ },
   { name: "assignment-edit", pattern: /^#\/assignments\/([^/]+)\/edit$/ },
   { name: "completed-assignments", pattern: /^#\/assignments\/completed$/ },
   { name: "assignment-detail", pattern: /^#\/assignments\/([^/]+)$/ },
@@ -24,6 +25,7 @@ export const REQUIRED_ROUTE_NAMES = Object.freeze([
   "settings",
   "diagnostics",
   "diagnostic-info",
+  "school-calendar",
   "safe-mode",
   "quick-paste",
 ]);
