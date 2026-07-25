@@ -1,4 +1,4 @@
-const CACHE_NAME = "flowday-shell-v16";
+const CACHE_NAME = "flowday-shell-v17";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -18,6 +18,7 @@ const APP_SHELL = [
   "./css/responsive.css",
   "./js/app.js",
   "./js/metadata.js",
+  "./js/metadata.js?v=17",
   "./js/route-definitions.js",
   "./js/router.js",
   "./js/state.js",

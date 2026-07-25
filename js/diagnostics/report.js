@@ -1,4 +1,4 @@
-import { APP_METADATA } from "../metadata.js";
+import { APP_METADATA } from "../metadata.js?v=17";
 import { schoolCalendarNotificationCapability } from "../school-calendar/reminders.js";
 import { schoolCalendarMetrics } from "../school-calendar/store.js";
 import { diagnosticsSummary, getIssues, reportIssue } from "./diagnostics.js";
@@ -60,6 +60,8 @@ export function buildDiagnosticInfo({
     cacheVersion: APP_METADATA.serviceWorkerCache,
     preferenceSchemaVersion: APP_METADATA.preferenceSchemaVersion,
     diagnosticsSchemaVersion: APP_METADATA.diagnosticsSchemaVersion,
+    schoolCalendarSchemaVersion: APP_METADATA.schoolCalendarSchemaVersion,
+    schoolCalendarDataVersion: APP_METADATA.schoolCalendarDataVersion,
     route: sanitizeDiagnosticText(String(route).split("?")[0], 120),
     deviceCategory: (win?.innerWidth ?? 0) <= 600 ? "phone" : (win?.innerWidth ?? 0) <= 1024 ? "tablet" : "desktop",
     browserMode: displayMode(win),
@@ -138,6 +140,8 @@ export function diagnosticReportText(report) {
     `Online：${value.online}`,
     `Service Worker：${value.serviceWorker}`,
     `Cache Version：${value.cacheVersion}`,
+    `School Calendar Schema：${value.schoolCalendarSchemaVersion}`,
+    `School Calendar Data：${value.schoolCalendarDataVersion}`,
     `Route：${value.route}`,
     `Entities：courses ${value.entityCounts?.courses}, assignments ${value.entityCounts?.assignments}, tasks ${value.entityCounts?.tasks}, deliverables ${value.entityCounts?.deliverables}`,
     `School Calendar：enabled ${value.schoolCalendar?.enabled}, school ${value.schoolCalendar?.schoolId || "none"}, academic year ${value.schoolCalendar?.academicYear || "none"}, events ${value.schoolCalendar?.eventCount || 0}, hidden ${value.schoolCalendar?.hiddenEventCount || 0}`,

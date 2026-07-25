@@ -9,15 +9,18 @@ test("Manifest 與 Service Worker 保持 GitHub Pages 子路徑相容", async ()
   const serviceWorker = await readFile(new URL("service-worker.js", root), "utf8");
   assert.equal(manifest.start_url, "./#/");
   assert.equal(manifest.scope, "./");
-  assert.match(serviceWorker, /flowday-shell-v16/);
+  assert.match(serviceWorker, /flowday-shell-v17/);
   for (const path of [
     "./offline.html",
     "./icons/flowday-icon-192.png",
     "./icons/flowday-icon-512.png",
     "./icons/apple-touch-icon.png",
     "./js/utils/view-mode.js",
+    "./js/views/school-calendar.js",
+    "./data/school-calendars/stust-115.json",
+    "./js/metadata.js?v=17",
   ]) {
-    assert.match(serviceWorker, new RegExp(path.replace(/[./-]/g, "\\$&")));
+    assert.match(serviceWorker, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
 });
 

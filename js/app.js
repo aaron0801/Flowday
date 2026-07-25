@@ -13,6 +13,7 @@ import {
   resetCriticalFailures,
   safeModeState,
 } from "./diagnostics/safe-mode.js";
+import { APP_METADATA } from "./metadata.js?v=17";
 import {
   back,
   currentRoute,
@@ -254,7 +255,8 @@ initializeSchoolCalendar().then((ready) => {
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" }).catch((error) => {
+    const workerUrl = `./service-worker.js?v=${encodeURIComponent(APP_METADATA.serviceWorkerCache)}`;
+    navigator.serviceWorker.register(workerUrl, { updateViaCache: "none" }).catch((error) => {
       reportIssue({
         type: "service-worker-failed",
         error,

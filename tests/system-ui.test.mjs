@@ -18,10 +18,12 @@ test("主要 route、診斷資訊與安全模式使用同一份 route 定義", (
 
 test("版本 metadata 與 Service Worker cache 名稱一致", async () => {
   const worker = await readFile(new URL("service-worker.js", root), "utf8");
-  assert.equal(APP_METADATA.appVersion, "0.2.0");
-  assert.equal(APP_METADATA.buildId, "20260725-001");
-  assert.equal(APP_METADATA.gitCommit, "000a7a4");
-  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-shell-v16");
+  assert.equal(APP_METADATA.appVersion, "0.2.1");
+  assert.equal(APP_METADATA.buildId, "20260725-002");
+  assert.equal(APP_METADATA.gitCommit, "39485b5");
+  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-shell-v17");
+  assert.equal(APP_METADATA.schoolCalendarSchemaVersion, 1);
+  assert.equal(APP_METADATA.schoolCalendarDataVersion, "stust-115-v1");
   assert.match(APP_METADATA.gitCommit, /^[0-9a-f]{7,40}$/);
   assert.equal(worker.includes(APP_METADATA.serviceWorkerCache), true);
 });
@@ -32,6 +34,15 @@ test("設定頁的關於資訊使用集中式 metadata", async () => {
   assert.match(settings, /shortGitCommit/);
   assert.match(settings, /關於 Flowday/);
   assert.doesNotMatch(settings, /版本 0\.1\.4/);
+});
+
+test("版本化 metadata 與 Service Worker 註冊避免沿用舊 PWA 快取", async () => {
+  const app = await readFile(new URL("js/app.js", root), "utf8");
+  const worker = await readFile(new URL("service-worker.js", root), "utf8");
+  assert.match(app, /metadata\.js\?v=17/);
+  assert.match(app, /service-worker\.js\?v=/);
+  assert.match(app, /updateViaCache:\s*"none"/);
+  assert.match(worker, /\.\/js\/metadata\.js\?v=17/);
 });
 
 test("Service Worker App Shell 包含恢復與診斷核心", async () => {

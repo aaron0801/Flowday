@@ -58,6 +58,8 @@ export function renderDiagnosticInfo(root) {
           ${infoRow("Parser", info.parserVersion)}
           ${infoRow("Service Worker", info.serviceWorker)}
           ${infoRow("Cache", info.cacheVersion)}
+          ${infoRow("校務 Schema", info.schoolCalendarSchemaVersion)}
+          ${infoRow("校務資料", info.schoolCalendarDataVersion)}
           ${infoRow("Route", info.route)}
           ${infoRow("模式", info.browserMode)}
           ${infoRow("Viewport", `${info.viewport.width} × ${info.viewport.height}`)}

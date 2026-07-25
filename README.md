@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。版本 0.2.0 加入可理解的問題中心、集中式操作保護、系統健康檢查、安全模式與隱私清理後的診斷報告，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
+Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。版本 0.2.1 加入南臺科技大學 115 學年度校務行事曆、App 內提醒與 Apple Calendar 匯出，並沿用可理解的問題中心、集中式操作保護、系統健康檢查與安全模式。不包含登入、Firebase、AI API、Web Push、IndexedDB 或後端。
 
 ## 啟動方式
 
@@ -55,14 +55,18 @@ http://localhost:4173
 - 系統健康檢查，檢查 route、中央資料關聯、偏好、PWA App Shell、儲存空間、必要 DOM、水平溢位與安全區
 - 安全模式與啟動恢復，不清除作業、課程、Parser 原始內容、稱呼或其他重要資料
 - 診斷資訊與一鍵報告，僅輸出版本、裝置類別、數量與錯誤摘要，不包含完整作業、老師姓名或公告全文
-- 集中式版本與建置資訊：App 0.2.0、Build 20260725-001、Service Worker flowday-shell-v16
+- 南臺科技大學 115 學年度校務行事曆，提供列表、月曆、學期、分類、搜尋、事件詳情與身分篩選
+- 首頁最多三筆校務提醒，支援已處理、稍後提醒、隱藏、恢復及事件個別提醒
+- Apple Calendar `.ics` 單一事件、目前學期與全學年匯出，使用穩定 UID、全天區間與 VALARM
+- 官方校務資料與使用者狀態分離；離線仍可查看、篩選、更新狀態與匯出已載入事件
+- 集中式版本與建置資訊：App 0.2.1、Build 20260725-002、Service Worker flowday-shell-v17
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
 - 192px／512px／Apple Touch Icon、Manifest、Service Worker、App Shell 與離線頁
 
 ## 原型範圍
 
-課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。`displayName`、`greetingEnabled`、`theme`、`assignmentSort`、`assignmentViewMode`、`courseSort`、`courseViewMode`、`preserveAssignmentFilters` 與 `pinnedCourseIds` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
+課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。`displayName`、`greetingEnabled`、`theme`、`assignmentSort`、`assignmentViewMode`、`courseSort`、`courseViewMode`、`preserveAssignmentFilters` 與 `pinnedCourseIds` 儲存在版本化 `flowday.preferences.v1`。校務官方事件來自版本化靜態 JSON；`flowday.school-calendar.v1` 只保存已處理、隱藏、自訂提醒、稍後提醒與去重紀錄，不保存公告全文。設定頁的備份功能可以匯出與匯入作業示範 JSON，但尚未建立正式的工作資料持久化與版本遷移。
 
 以下功能明確屬於第一階段原型：
 
@@ -71,6 +75,7 @@ http://localhost:4173
 - 清除資料只影響目前瀏覽器分頁的記憶體狀態
 - 資源連結使用公開服務首頁作為示範
 - 規則式 parser 無法可靠理解錯字、隱喻或未提供課表的「上課前」，會要求人工確認
+- 校務提醒只在 Flowday 啟動、回到前景或跨日檢查時顯示；App 完全關閉時需使用匯出的 Apple Calendar 提醒
 - 實體 iPhone Safari／standalone 最終驗收仍需由真機完成
 
 ## 專案結構
@@ -90,19 +95,22 @@ js/state.js                記憶體狀態與資料操作
 js/mock-data.js            中文課程與作業假資料
 js/components/             共用視覺與提示元件
 js/diagnostics/            操作保護、問題中心、健康檢查、安全模式與診斷報告
+js/school-calendar/         校務資料驗證、狀態、提醒、selector、fingerprint 與 ICS
 js/views/                  各主要頁面
 js/modals/                 表單、確認與底部抽屜
 js/utils/                  安全 HTML、日期與主題工具
 js/parser/                 不操作 UI 或 state 的本機繁中解析器
+data/school-calendars/     經人工核對的版本化官方校務事件
+scripts/                   校務靜態資料建置腳本
 docs/                      開源研究與架構決策
 tests/                     日期、中央 state 與 parser 測試
 ```
 
 ## 下一階段建議
 
-1. 以受信任 HTTPS 在實體 iPhone Safari 與 standalone 完成返回手勢、中文輸入、鍵盤與安全區驗收。
-2. 設計版本化的裝置端工作資料結構，再評估 IndexedDB；不要把全部作業放入 localStorage。
-3. 以實際老師公告持續補強 Parser regression corpus；單機資料穩定後才評估登入與同步。
+1. 以受信任 HTTPS 在實體 iPhone Safari 與 standalone 完成校務月曆、ICS 匯入、VoiceOver、返回手勢與安全區驗收。
+2. 每次官方行事曆更新時先比對來源差異、人工核對，再建立新的靜態資料版本。
+3. 設計版本化的裝置端工作資料結構，再評估 IndexedDB；不要把全部作業放入 localStorage。
 
 ## 自動化測試
 
@@ -112,4 +120,16 @@ tests/                     日期、中央 state 與 parser 測試
 node --test tests/*.test.mjs
 ```
 
-版本 0.2.0 保留 136 組 Parser regression，並涵蓋日期、偏好遷移、中央狀態、操作逾時與回復、健康檢查、安全模式、診斷隱私、版本一致性、safe-area 及 100 份作業／30 門課程效能測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
+版本 0.2.1 保留全部 Parser regression，並涵蓋日期、偏好遷移、中央狀態、操作逾時與回復、健康檢查、安全模式、診斷隱私、版本一致性、校務 JSON schema、audience、提醒去重、來源差異、ICS 全天日期、離線 App Shell、safe-area 與 100／300／1000 筆事件效能測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
+
+## 校務行事曆資料來源
+
+- 學校：南臺科技大學
+- 學年度：115
+- 涵蓋：2026-08-01 至 2027-07-31
+- 官方更新：2026-06-10
+- 資料版本：`stust-115-v1`
+- 官方頁面：<https://academic.stust.edu.tw/tc/node/calendar>
+- 稽核紀錄：[docs/school-calendar-audit.md](docs/school-calendar-audit.md)
+
+Flowday 不會在執行階段爬取校方網站。重新載入只會重新讀取 App 內已核對的靜態資料；若官方來源日後變更，必須先人工核對並更新資料版本。
