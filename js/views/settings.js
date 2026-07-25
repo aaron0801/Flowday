@@ -1,6 +1,7 @@
 import { showToast } from "../components/feedback.js";
 import { pageHeader } from "../components/ui.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
+import { navigate } from "../router.js";
 import {
   clearAllData,
   exportSnapshot,
@@ -42,7 +43,7 @@ export function renderSettings(root) {
               </label>
             </div>
           </div>
-          <p class="prototype-note">稱呼、首頁問候、主題、課程排序與置頂會保留在這台裝置。</p>
+          <p class="prototype-note">稱呼、首頁問候、主題、顯示模式、排序、篩選保留與置頂會保留在這台裝置。</p>
         </section>
 
         <section class="page-section">
@@ -63,6 +64,54 @@ export function renderSettings(root) {
               </div>
             </div>
           </div>
+        </section>
+
+        <section class="page-section">
+          <div class="section-heading"><h2>作業顯示</h2></div>
+          <div class="settings-group">
+            <div class="settings-row settings-choice-row">
+              <span>預設作業顯示</span>
+              <div class="segmented compact-segmented view-mode-setting" role="radiogroup" aria-label="預設作業顯示">
+                <label>
+                  <input type="radio" name="assignmentViewMode" value="detailed" data-setting="assignmentViewMode" ${settings.assignmentViewMode === "detailed" ? raw("checked") : ""} />
+                  詳細
+                </label>
+                <label>
+                  <input type="radio" name="assignmentViewMode" value="compact" data-setting="assignmentViewMode" ${settings.assignmentViewMode === "compact" ? raw("checked") : ""} />
+                  緊湊
+                </label>
+              </div>
+            </div>
+            <div class="settings-row settings-choice-row">
+              <span>預設課程顯示</span>
+              <div class="segmented compact-segmented view-mode-setting" role="radiogroup" aria-label="預設課程顯示">
+                <label>
+                  <input type="radio" name="courseViewMode" value="detailed" data-setting="courseViewMode" ${settings.courseViewMode === "detailed" ? raw("checked") : ""} />
+                  詳細
+                </label>
+                <label>
+                  <input type="radio" name="courseViewMode" value="compact" data-setting="courseViewMode" ${settings.courseViewMode === "compact" ? raw("checked") : ""} />
+                  緊湊
+                </label>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span>離開作業頁後保留篩選</span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  data-setting="preserveAssignmentFilters"
+                  ${settings.preserveAssignmentFilters ? raw("checked") : ""}
+                  aria-label="離開作業頁後保留篩選"
+                />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <button class="settings-action" type="button" data-action="view-completed-assignments">
+              已完成作業
+            </button>
+          </div>
+          <p class="prototype-note">顯示模式與排序永遠保留；開啟篩選保留後，返回作業頁會恢復狀態與進階條件，搜尋文字仍會清除。</p>
         </section>
 
         <section class="page-section">
@@ -112,7 +161,7 @@ export function renderSettings(root) {
         <section class="page-section">
           <div class="section-heading"><h2>關於</h2></div>
           <div class="settings-group">
-            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.3</span></div>
+            <div class="settings-row"><span>Flowday</span><span class="muted">版本 0.1.4</span></div>
             <div class="settings-row"><span>作業資料</span><span class="muted">本次開啟期間</span></div>
             <button class="settings-action" type="button" data-action="privacy">隱私說明</button>
           </div>
@@ -132,6 +181,9 @@ function bindSettings(root) {
     });
   });
   qs("[data-action='edit-display-name']", root)?.addEventListener("click", () => openDisplayName(root));
+  qs("[data-action='view-completed-assignments']", root)?.addEventListener("click", () =>
+    navigate("/assignments/completed"),
+  );
   root.querySelectorAll("[data-setting]").forEach((input) => {
     if (input.name === "theme") return;
     input.addEventListener("change", () => {

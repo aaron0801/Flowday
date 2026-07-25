@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clearAssignmentAdvancedFilters,
+  clearAllData,
   completeTask,
   completeAssignment,
   consumeAssignmentFilterRestoreNotice,
@@ -24,6 +25,7 @@ import {
   setNextTask,
   setAssignmentAdvancedFilters,
   setAssignmentSearchQuery,
+  setAssignmentSort,
   setAssignmentStatusFilter,
   setAssignmentViewMode,
   setCourseViewMode,
@@ -232,6 +234,24 @@ test("無截止日期會明確標記且不破壞作業與課程排序", () => {
   assert.doesNotThrow(() => selectSortedCourses("最近到期"));
 });
 
+test("最快到期會把無日期放最後，優先度排序則先看高優先", () => {
+  const courseId = getState().courses[0].id;
+  const id = createAssignment({
+    title: "高優先無日期",
+    courseId,
+    dueAt: "",
+    priority: "高",
+  });
+  assert.equal(selectAssignmentList().assignments.at(-1).id, id);
+  setAssignmentSort("優先度");
+  assert.equal(selectAssignmentList().assignments[0].priority, "高");
+  assert.equal(
+    selectAssignmentList().assignments.findIndex((assignment) => assignment.id === id)
+      < selectAssignmentList().assignments.findIndex((assignment) => assignment.priority === "中"),
+    true,
+  );
+});
+
 test("搜尋、主狀態與進階篩選可以獨立清除", () => {
   setAssignmentStatusFilter("未開始");
   setAssignmentAdvancedFilters({ highPriorityOnly: true });
@@ -340,6 +360,26 @@ test("進入作業詳情不會清除列表條件", () => {
   const selected = selectAssignmentList();
   assert.equal(selected.statusFilter, "未開始");
   assert.equal(selected.advancedFilterCount, 1);
+});
+
+test("空狀態會依主狀態、搜尋、進階條件與真正無資料分類", () => {
+  assert.equal(selectCompletedAssignments().length, 0);
+  setAssignmentStatusFilter("未開始");
+  assert.equal(selectAssignmentList().emptyReason, "not-started");
+
+  setAssignmentStatusFilter("全部");
+  setAssignmentSearchQuery("一定找不到的作業");
+  assert.equal(selectAssignmentList().emptyReason, "search");
+
+  setAssignmentSearchQuery("");
+  setAssignmentAdvancedFilters({ courseId: "missing-course" });
+  assert.equal(selectAssignmentList().emptyReason, "advanced");
+
+  setAssignmentSearchQuery("仍然找不到");
+  assert.equal(selectAssignmentList().emptyReason, "search-and-advanced");
+
+  clearAllData();
+  assert.equal(selectAssignmentList().emptyReason, "no-assignments");
 });
 
 test("課程置頂永遠先於目前排序且偏好立即更新", () => {

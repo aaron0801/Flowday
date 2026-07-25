@@ -856,9 +856,7 @@ export function setCourseViewMode(viewMode) {
   return true;
 }
 
-function courseMetrics(courseId) {
-  const assignments = selectAssignments()
-    .filter((assignment) => assignment.courseId === courseId && assignment.status !== "已完成");
+function courseMetrics(assignments = []) {
   const distances = assignments
     .map((assignment) => assignment.dueDistance)
     .filter(Number.isFinite);
@@ -899,7 +897,11 @@ function courseRiskSummary(metrics, sort) {
       ? "進度未設定"
       : `平均 ${metrics.averageProgress}%`;
   }
-  if (sort === "課程名稱") return `${metrics.assignments.length} 份未完成`;
+  if (sort === "課程名稱") {
+    return metrics.nearest
+      ? dueLabel(metrics.nearest.dueAt, metrics.nearest.status)
+      : "未設定截止";
+  }
   if (metrics.overdue) return `逾期 ${metrics.overdue} 份`;
   if (metrics.dueToday) return "今天到期";
   if (metrics.dueTomorrow) return "明天到期";
@@ -936,8 +938,19 @@ function compareCourseMetrics(a, b, sort) {
 
 export function selectSortedCourses(sort = state.preferences.courseSort ?? "最需要處理") {
   const pinned = new Set(state.preferences.pinnedCourseIds ?? []);
+  const assignmentsByCourse = new Map(
+    state.courses.map((course) => [course.id, []]),
+  );
+  selectAssignments()
+    .filter((assignment) => assignment.status !== "已完成")
+    .forEach((assignment) => {
+      assignmentsByCourse.get(assignment.courseId)?.push(assignment);
+    });
   return state.courses
-    .map((course) => ({ course, metrics: courseMetrics(course.id) }))
+    .map((course) => ({
+      course,
+      metrics: courseMetrics(assignmentsByCourse.get(course.id)),
+    }))
     .sort((a, b) => {
       const pinDifference = Number(pinned.has(b.course.id)) - Number(pinned.has(a.course.id));
       if (pinDifference) return pinDifference;

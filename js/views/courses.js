@@ -20,11 +20,16 @@ function courseCardMarkup(course, viewMode) {
   const countLabel = course.metrics.assignments.length
     ? `${course.metrics.assignments.length} 份未完成`
     : "沒有未完成作業";
+  const riskLabel =
+    course.riskSummary !== countLabel
+    && course.riskSummary !== "目前沒有未完成作業"
+      ? course.riskSummary
+      : "";
   const ariaLabel = [
     course.name,
     viewMode === "detailed" ? course.teacher : "",
     countLabel,
-    course.riskSummary,
+    riskLabel,
   ].filter(Boolean).join("，");
   return raw(html`
     <article
@@ -46,8 +51,12 @@ function courseCardMarkup(course, viewMode) {
       <div class="course-card-body">
         <h3>${course.name}</h3>
         ${viewMode === "detailed" ? raw(html`<p>${course.teacher}</p>`) : ""}
-        <p class="course-card-summary">${countLabel}</p>
-        <p class="course-risk-summary">${course.riskSummary}</p>
+        <p class="course-card-summary">
+          ${countLabel}${viewMode === "detailed" && riskLabel ? ` · ${riskLabel}` : ""}
+        </p>
+        ${viewMode === "compact" && riskLabel
+          ? raw(html`<p class="course-risk-summary">${riskLabel}</p>`)
+          : ""}
       </div>
     </article>
   `);

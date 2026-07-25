@@ -371,6 +371,7 @@ export function renderAssignments(root) {
   if (consumeAssignmentFilterRestoreNotice()) {
     showToast("已套用上次的篩選條件", {
       actionLabel: "清除",
+      duration: 5000,
       onAction: () => {
         clearAssignmentAdvancedFilters();
         setAssignmentStatusFilter("全部");

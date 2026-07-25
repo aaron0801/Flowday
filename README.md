@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。Phase 1.3 強化快速貼上、作業語意、完成狀態與課程管理，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
+Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生工作管理 PWA。版本 0.1.4 強化作業／課程顯示密度、篩選可見性、狀態規則、空狀態與 iPhone 操作體驗，不包含登入、Firebase、AI API、推播、IndexedDB 或後端。
 
 ## 啟動方式
 
@@ -38,13 +38,16 @@ http://localhost:4173
 - 首頁 Focus Card、今日任務、逾期提醒與即將到期
 - 今日／明日安排、完成與復原同步
 - 作業搜尋、篩選、排序、列表與完整詳情
+- 作業與課程的詳細列表／緊湊網格、裝置偏好與切換捲動錨點
+- 搜尋、主狀態與進階篩選分離、可見條件列、單項移除與原因式空狀態
+- 未開始／進行中／待確認完成的中央狀態規則，以及無截止日期的明確顯示與穩定排序
 - 已完成作業獨立管理、重新開啟、完成時間與準時狀態
 - 四欄快速新增、全螢幕完整編輯、表單驗證及未儲存離開確認
 - 子任務完成、編輯、刪除、設為下一步與加入今天
 - 交付清單、老師要求、評分重點、資源與備註
 - 課程列表、課程詳情、新增／編輯課程與受保護的刪除流程
 - 四階段快速貼上、本機繁中 Parser pipeline、來源追溯、信心、警告與多作業確認
-- 稱呼、首頁問候、顯示主題、課程排序與置頂的版本化裝置偏好
+- 稱呼、首頁問候、顯示主題、作業／課程排序、顯示模式、篩選保留與課程置頂的版本化裝置偏好
 - 課程內快速貼上／手動新增，以及所有課程選擇器內直接建立課程
 - 自訂底部抽屜、確認視窗、錯誤提示與空狀態
 - 淺色、深色、自動模式與減少動態效果
@@ -53,7 +56,7 @@ http://localhost:4173
 
 ## 原型範圍
 
-課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。只有 `displayName`、`greetingEnabled`、`theme`、`courseSort`、`pinnedCourseIds` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
+課程與作業目前保存在記憶體中，重新整理頁面後會回到預設示範資料。`displayName`、`greetingEnabled`、`theme`、`assignmentSort`、`assignmentViewMode`、`courseSort`、`courseViewMode`、`preserveAssignmentFilters` 與 `pinnedCourseIds` 儲存在版本化 `flowday.preferences.v1`。設定頁的備份功能可以匯出與匯入 JSON，但尚未建立正式的工作資料持久化與版本遷移。
 
 以下功能明確屬於第一階段原型：
 
@@ -100,4 +103,4 @@ tests/                     日期、中央 state 與 parser 測試
 node --test tests/*.test.mjs
 ```
 
-Phase 1.3 包含 136 組 Parser 測試，以及日期、偏好、離開 guard 與中央 state 測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
+版本 0.1.4 保留 136 組 Parser regression，並加入日期、偏好遷移、中央狀態、篩選分離、顯示模式、捲動錨點及 100 份作業／30 門課程效能測試。自動化與瀏覽器尺寸模擬不取代實體 iPhone Safari／standalone 驗收。
