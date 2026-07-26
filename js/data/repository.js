@@ -109,6 +109,47 @@ export class FlowdayRepository {
     return structuredClone(persisted);
   }
 
+  async permanentlyDelete(entityType, entityId) {
+    await this.local.permanentlyDelete(entityType, entityId);
+    this.cache.get(entityType)?.delete(entityId);
+    this.notify("permanent-delete", { entityType, entityId });
+    return true;
+  }
+
+  async restoreSnapshot(snapshot, { reason = "restore-snapshot" } = {}) {
+    const mutations = [];
+    for (const entityType of ENTITY_TYPES) {
+      const targetRows = new Map((snapshot?.[entityType] ?? []).map((row) => [row.id, row]));
+      const currentRows = this.list(entityType, { includeDeleted: true });
+      currentRows.forEach((row) => {
+        if (!targetRows.has(row.id) && !row.deleted_at) {
+          mutations.push({
+            entityType,
+            operation: "delete",
+            baseRevision: row.revision,
+            entity: row,
+          });
+        }
+      });
+      targetRows.forEach((row) => {
+        const current = this.get(entityType, row.id, { includeDeleted: true });
+        mutations.push({
+          entityType,
+          operation: row.deleted_at ? "delete" : "upsert",
+          baseRevision: current?.revision ?? 0,
+          entity: { ...row, user_id: this.accountId },
+        });
+      });
+    }
+    if (mutations.length) await this.mutateBatch(mutations);
+    await this.local.putMetadata("lastRestore", {
+      at: new Date().toISOString(),
+      reason,
+      mutationCount: mutations.length,
+    });
+    return { ok: true, mutationCount: mutations.length };
+  }
+
   async applyRemoteRows(entityType, rows) {
     const collection = this.cache.get(entityType);
     for (const row of rows) {

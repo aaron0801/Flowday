@@ -88,3 +88,32 @@ test("刪除使用 tombstone 並可從垃圾桶復原", async () => {
   assert.equal((await db.listTrash()).length, 0);
   db.close();
 });
+
+test("清除帳號資料包含沒有 accountId index 的 metadata，且不影響其他帳號", async () => {
+  const appId = `test-clear-${crypto.randomUUID()}`;
+  const userA = await account("user-a", appId);
+  const userB = await account("user-b", appId);
+  await userA.putAccount({ email: "a@example.com" });
+  await userA.putMetadata("lastKnownGood", { private: "A" });
+  await userA.writeMutation({
+    entityType: "courses",
+    entity: { id: crypto.randomUUID(), user_id: "user-a", name: "A 的課程" },
+  });
+  await userB.putAccount({ email: "b@example.com" });
+  await userB.putMetadata("lastKnownGood", { private: "B" });
+  await userB.writeMutation({
+    entityType: "courses",
+    entity: { id: crypto.randomUUID(), user_id: "user-b", name: "B 的課程" },
+  });
+
+  await userA.clearAccountData();
+
+  assert.equal(await userA.getAccount(), null);
+  assert.equal(await userA.getMetadata("lastKnownGood"), null);
+  assert.equal((await userA.listEntities("courses")).length, 0);
+  assert.equal((await userA.listOutbox()).length, 0);
+  assert.equal((await userB.getMetadata("lastKnownGood")).private, "B");
+  assert.equal((await userB.listEntities("courses")).length, 1);
+  userA.close();
+  userB.close();
+});

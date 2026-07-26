@@ -93,15 +93,23 @@ export async function migrateLegacyData({
   });
 
   const preferences = inspection.payload.preferences;
+  const mutations = [];
   if (preferences && !preferences.__invalid) {
-    await repository.mutate("user_preferences", {
-      id: crypto.randomUUID(),
-      values: preferences,
+    mutations.push({
+      entityType: "user_preferences",
+      entity: {
+        id: crypto.randomUUID(),
+        values: preferences,
+      },
     });
   }
   for (const row of schoolRows(repository.accountId, inspection.payload.schoolCalendar)) {
-    await repository.mutate("school_event_states", row);
+    mutations.push({
+      entityType: "school_event_states",
+      entity: row,
+    });
   }
+  if (mutations.length) await repository.mutateBatch(mutations);
 
   const journal = await localDatabase.putMigrationJournal({
     checksum: inspection.checksum,

@@ -7,6 +7,7 @@ import {
 } from "./platform/runtime.js";
 import { listLocalAccounts } from "./data/indexed-db.js";
 import { renderLogin } from "./views/login.js";
+import { renderLegacyOnboarding } from "./views/onboarding.js";
 
 const root = document.querySelector("#app");
 
@@ -17,6 +18,19 @@ async function startApplication() {
   const runtime = flowdayRuntime();
   runtime?.sync?.startRealtime?.();
   runtime?.sync?.sync?.("startup");
+}
+
+async function continueAfterMigration(runtime) {
+  const decision = await runtime.local.getMetadata("legacyDecision");
+  if (runtime.legacy?.hasData && decision?.checksum !== runtime.legacy.checksum) {
+    document.body.classList.add("is-auth-gate");
+    renderLegacyOnboarding(root, {
+      runtime,
+      onComplete: () => startApplication(),
+    });
+    return;
+  }
+  await startApplication();
 }
 
 async function showAuthGate(runtime) {
@@ -47,7 +61,7 @@ async function showAuthGate(runtime) {
 
 try {
   const runtime = await initializeFlowdayRuntime();
-  if (runtime.repository) await startApplication();
+  if (runtime.repository) await continueAfterMigration(runtime);
   else await showAuthGate(runtime);
 } catch (error) {
   document.body.classList.add("is-auth-gate");

@@ -401,6 +401,7 @@ declare
   existing jsonb;
   duplicate jsonb;
   result jsonb;
+  default_payload jsonb;
   safe_payload jsonb;
   update_columns text;
   update_values text;
@@ -436,7 +437,38 @@ begin
     return jsonb_build_object('status', 'conflict', 'server_revision', null, 'server_entity', null);
   end if;
 
-  safe_payload := (coalesce(payload, '{}'::jsonb)
+  default_payload := case target_table
+    when 'profiles' then jsonb_build_object(
+      'display_name', '', 'access_status', 'active'
+    )
+    when 'devices' then jsonb_build_object(
+      'name', 'Flowday 裝置'
+    )
+    when 'courses' then jsonb_build_object(
+      'teacher', '', 'color', 'blue', 'room', '', 'schedule', '[]'::jsonb,
+      'pinned', false, 'sort_order', 0
+    )
+    when 'assignments' then jsonb_build_object(
+      'status', 'not-started', 'priority', 'normal', 'has_time', false,
+      'next_action', '', 'source_type', 'manual', 'pinned', false,
+      'sort_order', 0, 'original_announcement', '', 'parser_metadata', '{}'::jsonb
+    )
+    when 'assignment_blocks' then jsonb_build_object(
+      'completed', false, 'sort_order', 0
+    )
+    when 'user_preferences' then jsonb_build_object(
+      'values', '{}'::jsonb
+    )
+    when 'notification_rules' then jsonb_build_object(
+      'enabled', true, 'offsets', array[]::integer[], 'quiet_hours', '{}'::jsonb
+    )
+    when 'notification_inbox' then jsonb_build_object(
+      'body', ''
+    )
+    else '{}'::jsonb
+  end;
+
+  safe_payload := default_payload || (coalesce(payload, '{}'::jsonb)
     - 'user_id' - 'created_at' - 'updated_at' - 'revision')
     || jsonb_build_object(
       'id', entity_id,
@@ -502,5 +534,30 @@ $$;
 
 revoke all on function public.delete_my_flowday_data() from public, anon;
 grant execute on function public.delete_my_flowday_data() to authenticated;
+
+create or replace function public.purge_deleted_entity(entity_type text, entity_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  target_table text := public.flowday_table_name(entity_type);
+begin
+  if auth.uid() is null then
+    raise exception 'flowday_auth_required' using errcode = '42501';
+  end if;
+  if target_table is null then
+    raise exception 'flowday_unknown_entity_type';
+  end if;
+  execute format(
+    'delete from public.%I where id = $1 and user_id = $2 and deleted_at is not null',
+    target_table
+  ) using entity_id, auth.uid();
+end;
+$$;
+
+revoke all on function public.purge_deleted_entity(text, uuid) from public, anon;
+grant execute on function public.purge_deleted_entity(text, uuid) to authenticated;
 
 commit;

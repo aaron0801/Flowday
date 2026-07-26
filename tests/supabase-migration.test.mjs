@@ -55,3 +55,9 @@ test("一般資料以 tombstone 保存，完整刪除只允許本人 RPC", () =>
   assert.match(migration, /current_user_id uuid := auth\.uid\(\)/);
   assert.match(migration, /revoke all on function public\.delete_my_flowday_data\(\) from public, anon/);
 });
+
+test("原子 mutation insert 先補資料表預設值，避免 jsonb 寫入繞過 SQL default", () => {
+  assert.match(migration, /default_payload := case target_table/);
+  assert.match(migration, /when 'assignments' then jsonb_build_object/);
+  assert.match(migration, /safe_payload := default_payload \|\|/);
+});

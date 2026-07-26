@@ -418,6 +418,29 @@ export class FlowdayLocalDatabase {
     return rows.filter((row) => !unresolvedOnly || !row.resolvedAt);
   }
 
+  async resolveConflict(key, {
+    resolution,
+    removeMutationSequence = null,
+  } = {}) {
+    const stores = [LOCAL_STORES.conflicts, LOCAL_STORES.outbox];
+    const transaction = this.database.transaction(stores, "readwrite");
+    const conflicts = transaction.objectStore(LOCAL_STORES.conflicts);
+    const current = await requestResult(conflicts.get(key));
+    if (!current || current.accountId !== this.accountId) {
+      transaction.abort();
+      throw new Error("同步衝突不存在或不屬於目前帳號");
+    }
+    conflicts.put({
+      ...current,
+      resolution,
+      resolvedAt: new Date().toISOString(),
+    });
+    if (removeMutationSequence !== null) {
+      transaction.objectStore(LOCAL_STORES.outbox).delete(removeMutationSequence);
+    }
+    await transactionDone(transaction);
+  }
+
   async putMetadata(id, value) {
     const transaction = this.database.transaction(LOCAL_STORES.metadata, "readwrite");
     transaction.objectStore(LOCAL_STORES.metadata).put({
@@ -503,6 +526,29 @@ export class FlowdayLocalDatabase {
     );
     await transactionDone(transaction);
     return row?.value ?? null;
+  }
+
+  async clearAccountData() {
+    const stores = Object.values(LOCAL_STORES);
+    const transaction = this.database.transaction(stores, "readwrite");
+    for (const storeName of stores) {
+      const store = transaction.objectStore(storeName);
+      if (storeName === LOCAL_STORES.accounts) {
+        store.delete(this.accountId);
+        continue;
+      }
+      const index = store.indexNames.contains("accountId") ? store.index("accountId") : null;
+      const rows = index
+        ? await requestResult(index.getAll(this.accountId))
+        : (await requestResult(store.getAll()))
+          .filter((row) => row?.accountId === this.accountId);
+      const keyPath = store.keyPath;
+      rows.forEach((row) => {
+        const key = typeof keyPath === "string" ? row[keyPath] : null;
+        if (key !== null && key !== undefined) store.delete(key);
+      });
+    }
+    await transactionDone(transaction);
   }
 }
 
