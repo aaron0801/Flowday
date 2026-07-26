@@ -9,6 +9,10 @@ import { buildReviewModel, buildWarnings } from "./review-model.js";
 import { classifySegments } from "./classifier.js";
 import { detectMultipleAssignments, splitIntoSegments } from "./segmenter.js";
 import { parseCourseCandidate, parseTitle } from "./title-parser.js";
+import {
+  detectAnnouncementIntent,
+  matchExistingAssignments,
+} from "./intent-parser.js";
 
 function parseOneAssignment(text, options, index, context) {
   const normalized = normalizeInput(text);
@@ -65,10 +69,17 @@ function parseOneAssignment(text, options, index, context) {
   return resolved;
 }
 
-export function parseAssignmentText(source, { reference = new Date(), courses = [] } = {}) {
+export function parseAssignmentText(source, {
+  reference = new Date(),
+  courses = [],
+  assignments: existingAssignments = [],
+} = {}) {
   const normalized = normalizeInput(source);
+  const intent = detectAnnouncementIntent(normalized.text);
   const detection = detectMultipleAssignments(normalized);
   const parseOptions = { reference, courses };
+  const shouldCreate = !["course-notice", "school-notice", "unknown"].includes(intent.type)
+    || /(?:作業|報告|簡報|模型|作品|繳交|上傳)/.test(normalized.text);
   const assignments = normalized.text
     ? detection.groups.map((group, index) => parseOneAssignment(group, parseOptions, index, {
         multiple: detection.multiple,
@@ -89,6 +100,17 @@ export function parseAssignmentText(source, { reference = new Date(), courses = 
   if (normalized.truncated) {
     warnings.push({ code: "source-truncated", message: "內容超過 5000 字。", severity: "warning" });
   }
+  if (!shouldCreate && normalized.text) {
+    warnings.push({
+      code: `${intent.type}-without-assignment`,
+      message: intent.type === "school-notice"
+        ? "這段內容較像校務通知，請先確認是否需要建立作業。"
+        : intent.type === "course-notice"
+          ? "這段內容較像課程通知，請先確認是否需要建立作業。"
+          : "沒有找到明確可建立的作業內容。",
+      severity: "warning",
+    });
+  }
 
   const result = {
     parserVersion: PARSER_VERSION,
@@ -105,7 +127,20 @@ export function parseAssignmentText(source, { reference = new Date(), courses = 
           : "medium",
     createdAt: new Date().toISOString(),
     truncated: normalized.truncated,
+    intent,
+    shouldCreate,
   };
+  result.existingAssignmentMatches = matchExistingAssignments(
+    assignments,
+    existingAssignments.filter((assignment) => assignment.status !== "已完成"),
+  );
+  if (intent.type !== "create" && assignments.length && !result.existingAssignmentMatches.length) {
+    result.warnings.push({
+      code: "existing-assignment-not-found",
+      message: "這看起來是既有作業的變更，但沒有找到明確對應作業，請先確認。",
+      severity: "warning",
+    });
+  }
   result.reviewModel = buildReviewModel(result);
   return result;
 }

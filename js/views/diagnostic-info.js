@@ -4,6 +4,7 @@ import { runSystemHealthCheck } from "../diagnostics/health-check.js";
 import {
   buildDiagnosticInfo,
   buildDiagnosticReport,
+  buildRuntimeDiagnosticSnapshot,
   copyDiagnosticReport,
   diagnosticReportText,
 } from "../diagnostics/report.js";
@@ -36,9 +37,14 @@ function downloadReport(report) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function renderDiagnosticInfo(root) {
+export async function renderDiagnosticInfo(root) {
   const state = getState();
-  const info = buildDiagnosticInfo({ state, route: window.location.hash });
+  const runtimeSnapshot = await buildRuntimeDiagnosticSnapshot();
+  const info = buildDiagnosticInfo({
+    state,
+    route: window.location.hash,
+    runtimeSnapshot,
+  });
   setHTML(root, html`
     <div class="page diagnostic-info-page">
       ${backHeader("診斷資訊", "/settings")}
@@ -55,9 +61,16 @@ export function renderDiagnosticInfo(root) {
           ${infoRow("App 版本", info.appVersion)}
           ${infoRow("Build ID", info.buildId)}
           ${infoRow("Git Commit", info.gitCommit)}
+          ${infoRow("環境", info.environmentName)}
+          ${infoRow("Base Path", info.basePath)}
+          ${infoRow("Local DB Schema", info.localDbSchemaVersion)}
+          ${infoRow("Cloud DB Schema", info.cloudDbSchemaVersion)}
+          ${infoRow("Supabase Project", info.supabaseProjectRef)}
           ${infoRow("Parser", info.parserVersion)}
           ${infoRow("Service Worker", info.serviceWorker)}
+          ${infoRow("Service Worker Scope", info.serviceWorkerScope)}
           ${infoRow("Cache", info.cacheVersion)}
+          ${infoRow("設定 Cache", info.configuredCacheName)}
           ${infoRow("校務 Schema", info.schoolCalendarSchemaVersion)}
           ${infoRow("校務資料", info.schoolCalendarDataVersion)}
           ${infoRow("Route", info.route)}
@@ -67,6 +80,19 @@ export function renderDiagnosticInfo(root) {
           ${infoRow("主題", info.theme)}
           ${infoRow("語言", info.language)}
           ${infoRow("網路", statusText(info.online))}
+        </dl>
+      </section>
+
+      <section class="page-section">
+        <div class="section-heading"><h2>帳號、離線與同步</h2></div>
+        <dl class="diagnostic-info-list">
+          ${infoRow("登入狀態", info.loginStatus)}
+          ${infoRow("使用者 ID", info.maskedUserId)}
+          ${infoRow("同步狀態", info.syncStatus)}
+          ${infoRow("等待同步", info.pendingOutbox === null ? "未知" : `${info.pendingOutbox} 項`)}
+          ${infoRow("衝突", info.conflictCount === null ? "未知" : `${info.conflictCount} 項`)}
+          ${infoRow("最後同步", info.lastSuccessfulSync ? formatDateTime(info.lastSuccessfulSync) : "尚未成功同步")}
+          ${infoRow("IndexedDB", info.indexedDbStatus)}
         </dl>
       </section>
 
@@ -101,7 +127,15 @@ export function renderDiagnosticInfo(root) {
           ${infoRow("最近提醒檢查", info.schoolCalendar.lastReminderCheck)}
           ${infoRow("ICS 匯出", info.schoolCalendar.icsExportSupported ? "支援" : "需手動儲存")}
           ${infoRow("背景推播", "未啟用；App 關閉時使用 Apple 行事曆提醒")}
+          ${infoRow("AI 雲端解析", info.aiProviderStatus === "enabled" ? "已啟用" : "尚未設定")}
         </dl>
+      </section>
+
+      <section class="page-section">
+        <div class="section-heading"><h2>已知限制</h2></div>
+        <ul class="diagnostic-limitations">
+          ${info.knownLimitations.map((item) => raw(html`<li>${item}</li>`))}
+        </ul>
       </section>
 
       <div class="diagnostic-actions">
@@ -138,7 +172,11 @@ export function renderDiagnosticInfo(root) {
   });
 
   qs("[data-copy-diagnostic]", root)?.addEventListener("click", async () => {
-    const report = buildDiagnosticReport({ state: getState(), route: window.location.hash });
+    const report = buildDiagnosticReport({
+      state: getState(),
+      route: window.location.hash,
+      runtimeSnapshot,
+    });
     const text = diagnosticReportText(report);
     const result = await copyDiagnosticReport(text);
     if (result.ok) {
@@ -155,7 +193,11 @@ export function renderDiagnosticInfo(root) {
   });
 
   qs("[data-export-diagnostic]", root)?.addEventListener("click", () => {
-    downloadReport(buildDiagnosticReport({ state: getState(), route: window.location.hash }));
+    downloadReport(buildDiagnosticReport({
+      state: getState(),
+      route: window.location.hash,
+      runtimeSnapshot,
+    }));
     showToast("診斷報告已匯出");
   });
 }

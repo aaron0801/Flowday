@@ -1,6 +1,10 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows, courseStyle, missingEntityPage } from "../components/ui.js";
-import { guardEntity } from "../diagnostics/operations.js";
+import {
+  guardEntity,
+  runOperation,
+  withPendingButton,
+} from "../diagnostics/operations.js";
 import {
   FORM_LIMITS,
   reportFormValidation,
@@ -376,15 +380,26 @@ export function renderAssignmentEdit(root, assignmentId) {
   qs("[data-delete-assignment]", form).addEventListener("click", () => {
     openConfirm({
       title: `刪除「${assignment.title}」？`,
-      message: "這份作業、子任務與交付清單會從目前原型工作階段移除。",
+      message: "這份作業、子任務與交付清單會移到垃圾桶，可稍後復原。",
       confirmLabel: "刪除作業",
       danger: true,
       onConfirm: async () => {
-        dirty = false;
-        cleanup();
-        await deleteAssignment(assignment.id);
-        navigate("/assignments", { replace: true, bypassGuard: true });
-        showToast("作業已刪除");
+        const result = await runOperation({
+          key: `assignment:delete:${assignment.id}`,
+          label: "刪除作業",
+          location: `作業 → ${assignment.title} → 編輯`,
+          blockedAction: "將作業移到垃圾桶",
+          reason: "作業目前無法安全移到垃圾桶",
+          recommendation: "作業與表單內容仍保留；請稍後再試。",
+          severity: "錯誤",
+          execute: () => deleteAssignment(assignment.id),
+        });
+        if (result.ok && result.value) {
+          dirty = false;
+          cleanup();
+          navigate("/assignments", { replace: true, bypassGuard: true });
+          showToast("作業已移到垃圾桶");
+        }
       },
     });
   });
@@ -423,9 +438,6 @@ export function renderAssignmentEdit(root, assignmentId) {
     }
 
     submitting = true;
-    saveButton.disabled = true;
-    saveButton.setAttribute("aria-busy", "true");
-    saveButton.textContent = "儲存中…";
     const resources = values.resourceUrl.trim()
       ? [{
           id: assignment.resources[0]?.id,
@@ -433,9 +445,14 @@ export function renderAssignmentEdit(root, assignmentId) {
           url: values.resourceUrl.trim(),
         }]
       : [];
-    let success = false;
-    try {
-      success = await updateAssignment(assignment.id, {
+    const result = await withPendingButton(saveButton, "儲存中…", () => runOperation({
+      key: `assignment:update:${assignment.id}`,
+      label: "儲存作業",
+      location: `作業 → ${assignment.title} → 編輯`,
+      blockedAction: "儲存修改",
+      reason: "作業資料目前無法安全寫入本機資料庫",
+      recommendation: "目前輸入仍保留在編輯頁；請稍後再試。",
+      execute: () => updateAssignment(assignment.id, {
         ...values,
         title: values.title.trim(),
         dueTime: values.dueTime,
@@ -446,16 +463,12 @@ export function renderAssignmentEdit(root, assignmentId) {
         teacherRequirements: collectItems(form, "requirements"),
         gradingCriteria: collectItems(form, "criteria"),
         resources,
-      });
-    } catch {
-      success = false;
-    }
+      }),
+    }));
+    const success = result.ok && Boolean(result.value);
 
     if (!success) {
       submitting = false;
-      saveButton.disabled = false;
-      saveButton.removeAttribute("aria-busy");
-      saveButton.textContent = "儲存";
       showToast("作業編輯頁無法儲存，輸入內容已保留");
       return;
     }

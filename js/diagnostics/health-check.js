@@ -1,4 +1,4 @@
-import { APP_METADATA } from "../metadata.js?v=17";
+import { APP_METADATA } from "../metadata.js?v=18";
 import { REQUIRED_ROUTE_NAMES, ROUTES } from "../route-definitions.js";
 import { SCHOOL_CALENDAR_DATA_VERSION } from "../school-calendar/constants.js";
 import { validateSchoolCalendarEvent } from "../school-calendar/schema.js";

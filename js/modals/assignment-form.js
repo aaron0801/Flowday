@@ -5,6 +5,7 @@ import {
   reportFormValidation,
   validateAssignmentValues,
 } from "../diagnostics/validation.js";
+import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { createAssignment } from "../data/durable-actions.js";
 import { navigate } from "../router.js";
 import { getCourse, getState } from "../state.js";
@@ -168,40 +169,60 @@ export function openAssignmentForm({
       return;
     }
 
-    submitting = true;
-    submit.disabled = true;
-    let savedId = null;
-    try {
-      savedId = await createAssignment({
-        title: values.title,
-        courseId: values.courseId,
-        dueDate: values.dueDate,
-        dueTime: values.dueTime,
-        priority: "中",
-        status: "未開始",
-        description: "",
-        subtasks: [],
-        deliverables: [],
-        teacherRequirements: [],
-        gradingCriteria: [],
-        resources: [],
-        notes: "",
+    const save = async () => {
+      submitting = true;
+      const result = await withPendingButton(submit, "新增中…", () => runOperation({
+        key: "assignment:create:quick",
+        label: "新增作業",
+        issueType: "assignment-create-failed",
+        location: "作業 → 快速新增",
+        blockedAction: "建立作業",
+        reason: "作業無法寫入這台裝置",
+        recommendation: "輸入內容仍保留；請確認儲存空間後重試。",
+        routeSensitive: false,
+        execute: () => createAssignment({
+          title: values.title,
+          courseId: values.courseId,
+          dueDate: values.dueDate,
+          dueTime: values.dueTime,
+          priority: "中",
+          status: "未開始",
+          description: "",
+          subtasks: [],
+          deliverables: [],
+          teacherRequirements: [],
+          gradingCriteria: [],
+          resources: [],
+          notes: "",
+        }),
+      }));
+      if (!result.ok || !result.value) {
+        submitting = false;
+        showToast("目前無法新增作業，輸入內容仍保留");
+        return;
+      }
+      dirty = false;
+      closeSheet(() => {
+        showToast("作業已新增");
+        onSaved?.(result.value);
       });
-    } catch {
-      savedId = null;
-    }
-
-    if (!savedId) {
-      submitting = false;
-      submit.disabled = false;
-      showToast("目前無法新增作業，請檢查欄位");
+    };
+    if (values.dueDate) {
+      const label = new Intl.DateTimeFormat("zh-TW", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        weekday: "long",
+      }).format(new Date(`${values.dueDate}T12:00:00`));
+      openConfirm({
+        title: "確認截止日期",
+        message: `${label}${values.dueTime ? ` ${values.dueTime}` : "，未設定時間"}。確認後才會建立作業。`,
+        confirmLabel: "確認並新增",
+        cancelLabel: "返回修改",
+        onConfirm: save,
+      });
       return;
     }
-
-    dirty = false;
-    closeSheet(() => {
-      showToast("作業已新增");
-      onSaved?.(savedId);
-    });
+    await save();
   });
 }

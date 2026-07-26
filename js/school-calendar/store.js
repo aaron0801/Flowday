@@ -1,5 +1,6 @@
 import { reportIssue } from "../diagnostics/diagnostics.js";
 import { runOperation, runStateTransaction } from "../diagnostics/operations.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { getDayDistance, localDateKey } from "../utils/date.js";
 import {
   CATEGORY_LABELS,
@@ -185,6 +186,39 @@ function savePersistedState() {
   }
 }
 
+function applyDurableOverrides() {
+  const repository = flowdayRuntime()?.repository;
+  if (!repository || !state.officialEvents.length) return;
+  const eventsByFingerprint = new Map(
+    state.officialEvents.map((event) => [event.sourceFingerprint, event]),
+  );
+  repository.list("school_event_states").forEach((row) => {
+    const event = eventsByFingerprint.get(row.source_fingerprint);
+    if (!event) return;
+    const reminder = row.reminder_override && typeof row.reminder_override === "object"
+      ? row.reminder_override
+      : {};
+    state.persisted.eventOverrides[event.id] = {
+      userStatus: row.processed_at ? "handled" : "pending",
+      isHidden: Boolean(row.hidden_at),
+      snoozedUntil: row.snoozed_until
+        ? String(row.snoozed_until).slice(0, 10)
+        : null,
+      reminderPreset: Array.isArray(reminder.preset) ? reminder.preset : null,
+      remindersEnabled: reminder.enabled !== false,
+      reminderState: reminder.state ?? "scheduled",
+      updatedAt: row.updated_at,
+    };
+  });
+  const durablePreferences = repository.list("user_preferences")[0]?.values?.schoolCalendar;
+  if (durablePreferences && typeof durablePreferences === "object") {
+    state.persisted.preferences = normalizePersistedState({
+      ...state.persisted,
+      preferences: { ...state.persisted.preferences, ...durablePreferences },
+    }).preferences;
+  }
+}
+
 function emit(action = "change") {
   listeners.forEach((listener) => {
     try {
@@ -328,6 +362,7 @@ export async function initializeSchoolCalendar({
       ]));
       state.removedEvents = clone(Object.values(state.persisted.removedSourceRecords));
       state.sourceChanges = clone(Object.values(state.persisted.sourceChanges));
+      applyDurableOverrides();
       state.persisted.lastImportAt = new Date().toISOString();
       state.ui.viewMode = state.persisted.preferences.calendarViewMode;
       savePersistedState();

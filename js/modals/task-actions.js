@@ -6,6 +6,7 @@ import {
   unscheduleTask,
   updateSubtask,
 } from "../data/durable-actions.js";
+import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { getAssignment } from "../state.js";
 import { isToday, isTomorrow, todayKey, tomorrowKey } from "../utils/date.js";
 import { html, qs, raw } from "../utils/dom.js";
@@ -42,19 +43,47 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
       if (action === "edit") {
         closeSheet(() => openTaskEdit(assignmentId, taskId, onChanged));
       } else if (action === "next") {
-        await setNextTask(assignmentId, taskId);
+        const result = await withPendingButton(button, "更新中…", () => runOperation({
+          key: `task:next:${assignmentId}:${taskId}`,
+          label: "設定下一步",
+          location: `作業 → ${assignment.title} → 子任務`,
+          blockedAction: `將「${task.title}」設為下一步`,
+          recommendation: "子任務與原本下一步仍保留；請稍後再試。",
+          execute: () => setNextTask(assignmentId, taskId),
+        }));
+        if (!result.ok) return;
         closeSheet(() => {
           showToast("已更新下一步");
           onChanged?.();
         });
       } else if (action === "today" || action === "tomorrow") {
-        await scheduleTask(assignmentId, taskId, action === "today" ? todayKey() : tomorrowKey());
+        const result = await withPendingButton(button, "安排中…", () => runOperation({
+          key: `task:schedule:${assignmentId}:${taskId}`,
+          label: "安排子任務",
+          location: `作業 → ${assignment.title} → 子任務`,
+          blockedAction: `安排「${task.title}」`,
+          recommendation: "原本安排沒有改變；請稍後再試。",
+          execute: () => scheduleTask(
+            assignmentId,
+            taskId,
+            action === "today" ? todayKey() : tomorrowKey(),
+          ),
+        }));
+        if (!result.ok) return;
         closeSheet(() => {
           showToast(action === "today" ? "已加入今天" : "已加入明天");
           onChanged?.();
         });
       } else if (action === "unschedule") {
-        await unscheduleTask(assignmentId, taskId);
+        const result = await withPendingButton(button, "移除中…", () => runOperation({
+          key: `task:unschedule:${assignmentId}:${taskId}`,
+          label: "移除子任務安排",
+          location: `作業 → ${assignment.title} → 子任務`,
+          blockedAction: `移除「${task.title}」的安排`,
+          recommendation: "原本安排仍保留；請稍後再試。",
+          execute: () => unscheduleTask(assignmentId, taskId),
+        }));
+        if (!result.ok) return;
         closeSheet(() => {
           showToast("已移出目前安排");
           onChanged?.();
@@ -67,9 +96,19 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
             confirmLabel: "刪除",
             danger: true,
             onConfirm: async () => {
-              await removeSubtask(assignmentId, taskId);
-              showToast("子任務已刪除");
-              onChanged?.();
+              const result = await runOperation({
+                key: `task:delete:${assignmentId}:${taskId}`,
+                label: "刪除子任務",
+                location: `作業 → ${assignment.title} → 子任務`,
+                blockedAction: `刪除「${task.title}」`,
+                reason: "子任務目前無法移到垃圾桶",
+                recommendation: "子任務仍完整保留；請稍後再試。",
+                execute: () => removeSubtask(assignmentId, taskId),
+              });
+              if (result.ok) {
+                showToast("子任務已刪除");
+                onChanged?.();
+              }
             },
           });
         });
@@ -106,7 +145,16 @@ function openTaskEdit(assignmentId, taskId, onChanged) {
       qs("[data-task-edit-error]", form).textContent = "請輸入子任務名稱";
       return;
     }
-    await updateSubtask(assignmentId, taskId, { title });
+    const submit = qs("[type='submit']", sheet.parentElement);
+    const result = await withPendingButton(submit, "儲存中…", () => runOperation({
+      key: `task:update:${assignmentId}:${taskId}`,
+      label: "編輯子任務",
+      location: "作業 → 子任務 → 編輯",
+      blockedAction: `儲存「${task.title}」的修改`,
+      recommendation: "輸入內容仍保留在表單中；請稍後再試。",
+      execute: () => updateSubtask(assignmentId, taskId, { title }),
+    }));
+    if (!result.ok) return;
     closeSheet(() => {
       showToast("子任務已更新");
       onChanged?.();

@@ -1,4 +1,11 @@
-import { APP_METADATA } from "../metadata.js?v=17";
+import { RUNTIME_CONFIG } from "../config/runtime-config.js";
+import {
+  CLOUD_DB_SCHEMA_VERSION,
+  LOCAL_DB_SCHEMA_VERSION,
+} from "../data/schema.js";
+import { APP_METADATA } from "../metadata.js?v=18";
+import { WebPushAdapter } from "../notifications/web-push-adapter.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { schoolCalendarNotificationCapability } from "../school-calendar/reminders.js";
 import { schoolCalendarMetrics } from "../school-calendar/store.js";
 import { diagnosticsSummary, getIssues, reportIssue } from "./diagnostics.js";
@@ -32,10 +39,47 @@ function countEntities(state = {}) {
   };
 }
 
+function maskIdentifier(value) {
+  const text = String(value ?? "");
+  if (!text) return "未登入";
+  if (text.length <= 8) return `${text.slice(0, 2)}•••`;
+  return `${text.slice(0, 4)}••••${text.slice(-4)}`;
+}
+
+export async function buildRuntimeDiagnosticSnapshot(runtime = flowdayRuntime()) {
+  if (!runtime?.local) {
+    return {
+      loginStatus: runtime?.authState?.status ?? "signed-out",
+      maskedUserId: "未登入",
+      syncStatus: runtime?.sync?.state?.().status ?? "not-available",
+      pendingOutbox: 0,
+      conflictCount: 0,
+      lastSuccessfulSync: runtime?.sync?.lastSuccessfulSync ?? null,
+      indexedDbStatus: "未開啟",
+    };
+  }
+  const [outbox, conflicts] = await Promise.all([
+    runtime.local.listOutbox().catch(() => []),
+    runtime.local.listConflicts().catch(() => []),
+  ]);
+  return {
+    loginStatus: runtime.authState?.status ?? (runtime.offline ? "offline" : "authenticated"),
+    maskedUserId: maskIdentifier(runtime.accountId),
+    syncStatus: runtime.sync?.state?.().status ?? (runtime.offline ? "offline" : "local-only"),
+    pendingOutbox: outbox.filter((item) => item.status !== "conflict").length,
+    conflictCount: conflicts.length,
+    lastSuccessfulSync: runtime.sync?.lastSuccessfulSync
+      ?? (await runtime.local.getMetadata("lastSuccessfulSync").catch(() => null))?.at
+      ?? null,
+    indexedDbStatus: "可讀寫",
+  };
+}
+
 export function buildDiagnosticInfo({
   state = {},
   route = "#/",
   environment = {},
+  runtimeSnapshot = {},
 } = {}) {
   const win = environment.window ?? globalThis.window;
   const nav = environment.navigator ?? win?.navigator ?? globalThis.navigator;
@@ -44,6 +88,10 @@ export function buildDiagnosticInfo({
   const recentIssue = getIssues()[0] ?? null;
   const schoolCalendar = schoolCalendarMetrics();
   const schoolCalendarCapability = schoolCalendarNotificationCapability(environment);
+  const webPushCapability = new WebPushAdapter({
+    navigator: nav,
+    window: win,
+  }).capability();
   const layoutViewport = {
     width: Math.round(win?.innerWidth ?? 0),
     height: Math.round(win?.innerHeight ?? 0),
@@ -57,6 +105,28 @@ export function buildDiagnosticInfo({
     buildId: APP_METADATA.buildId,
     gitCommit: APP_METADATA.gitCommit,
     parserVersion: APP_METADATA.parserVersion,
+    environmentName: RUNTIME_CONFIG.name,
+    basePath: RUNTIME_CONFIG.basePath,
+    localDbSchemaVersion: LOCAL_DB_SCHEMA_VERSION,
+    cloudDbSchemaVersion: CLOUD_DB_SCHEMA_VERSION,
+    supabaseProjectRef: RUNTIME_CONFIG.supabase.projectRef ?? "未連接",
+    loginStatus: runtimeSnapshot.loginStatus ?? "unknown",
+    maskedUserId: runtimeSnapshot.maskedUserId ?? "未提供",
+    syncStatus: runtimeSnapshot.syncStatus ?? "unknown",
+    pendingOutbox: runtimeSnapshot.pendingOutbox ?? null,
+    conflictCount: runtimeSnapshot.conflictCount ?? null,
+    lastSuccessfulSync: runtimeSnapshot.lastSuccessfulSync ?? null,
+    indexedDbStatus: runtimeSnapshot.indexedDbStatus ?? "unknown",
+    serviceWorkerScope: RUNTIME_CONFIG.serviceWorkerScope,
+    configuredCacheName: RUNTIME_CONFIG.cacheName,
+    aiProviderStatus: RUNTIME_CONFIG.aiParserEnabled ? "enabled" : "not-configured",
+    webPushStatus: webPushCapability.enabled && webPushCapability.configured
+      ? "enabled"
+      : "not-configured",
+    knownLimitations: [
+      "背景 Web Push 尚未啟用；App 完全關閉時請使用 Apple 行事曆提醒。",
+      "AI 雲端解析尚未設定；快速貼上只使用本機 Parser。",
+    ],
     cacheVersion: APP_METADATA.serviceWorkerCache,
     preferenceSchemaVersion: APP_METADATA.preferenceSchemaVersion,
     diagnosticsSchemaVersion: APP_METADATA.diagnosticsSchemaVersion,
@@ -131,6 +201,15 @@ export function diagnosticReportText(report) {
     `App Version：${value.appVersion}`,
     `Build：${value.buildId}`,
     `Git Commit：${value.gitCommit}`,
+    `Environment：${value.environmentName}`,
+    `Base Path：${value.basePath}`,
+    `Local DB Schema：${value.localDbSchemaVersion}`,
+    `Cloud DB Schema：${value.cloudDbSchemaVersion}`,
+    `Supabase Project：${value.supabaseProjectRef}`,
+    `Login：${value.loginStatus} (${value.maskedUserId})`,
+    `Sync：${value.syncStatus}, pending ${value.pendingOutbox}, conflicts ${value.conflictCount}`,
+    `Last Sync：${value.lastSuccessfulSync || "never"}`,
+    `IndexedDB：${value.indexedDbStatus}`,
     `Device：${value.deviceCategory}`,
     `Browser Mode：${value.browserMode}`,
     `Viewport：${value.viewport?.width} × ${value.viewport?.height}`,
@@ -140,6 +219,8 @@ export function diagnosticReportText(report) {
     `Online：${value.online}`,
     `Service Worker：${value.serviceWorker}`,
     `Cache Version：${value.cacheVersion}`,
+    `Service Worker Scope：${value.serviceWorkerScope}`,
+    `Configured Cache：${value.configuredCacheName}`,
     `School Calendar Schema：${value.schoolCalendarSchemaVersion}`,
     `School Calendar Data：${value.schoolCalendarDataVersion}`,
     `Route：${value.route}`,
@@ -148,8 +229,11 @@ export function diagnosticReportText(report) {
     `School Calendar Source：${value.schoolCalendar?.sourceRevision || "not loaded"} (${value.schoolCalendar?.sourceUpdatedAt || "unknown"})`,
     `School Calendar Reminder Check：${value.schoolCalendar?.lastReminderCheck || "not checked"}`,
     `ICS Export：${value.schoolCalendar?.icsExportSupported}`,
+    `AI Provider：${value.aiProviderStatus}`,
+    `Web Push：${value.webPushStatus}`,
     `Issues：total ${value.issueSummary?.total}, unresolved ${value.issueSummary?.unresolved}, critical ${value.issueSummary?.critical}`,
     `Health：${value.health?.status} (${value.health?.checkedAt || "not checked"})`,
+    `Known Limitations：${value.knownLimitations?.join("；") || "none"}`,
     "",
     "Recent safe summaries",
     ...(value.recentIssues?.length

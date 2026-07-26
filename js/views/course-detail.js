@@ -5,7 +5,7 @@ import {
   courseStyle,
   missingEntityPage,
 } from "../components/ui.js";
-import { guardEntity } from "../diagnostics/operations.js";
+import { guardEntity, runOperation } from "../diagnostics/operations.js";
 import { deleteCourse } from "../data/durable-actions.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
@@ -184,8 +184,15 @@ function openCourseMenu(courseId, root) {
         confirmLabel: "刪除課程",
         danger: true,
         onConfirm: async () => {
-          const result = await deleteCourse(courseId);
-          if (result.ok) navigate("/courses", { replace: true });
+          const operation = await runOperation({
+            key: `course:delete:${courseId}`,
+            label: "刪除課程",
+            location: `課程 → ${course.name}`,
+            blockedAction: "將課程移到垃圾桶",
+            recommendation: "課程仍安全保留；請稍後再試。",
+            execute: () => deleteCourse(courseId),
+          });
+          if (operation.ok && operation.value?.ok) navigate("/courses", { replace: true });
         },
       });
     });

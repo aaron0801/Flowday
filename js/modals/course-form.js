@@ -1,6 +1,7 @@
 import { showToast } from "../components/feedback.js";
 import { reportFormValidation, validateCourseValues } from "../diagnostics/validation.js";
 import { createCourse, updateCourse } from "../data/durable-actions.js";
+import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { getCourse, getState } from "../state.js";
 import { html, qs, qsa, raw } from "../utils/dom.js";
 import { closeSheet, openSheet } from "./sheet.js";
@@ -73,25 +74,27 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
       teacher: values.teacher.trim() || "尚未設定老師",
     };
     submitting = true;
-    submit.disabled = true;
-    submit.setAttribute("aria-busy", "true");
-    submit.textContent = course ? "儲存中…" : "建立中…";
     let id = course?.id ?? null;
-    let saved = false;
-    try {
-      if (course) saved = await updateCourse(course.id, normalized);
-      else {
-        id = await createCourse(normalized);
-        saved = Boolean(id);
-      }
-    } catch {
-      saved = false;
-    }
+    const result = await withPendingButton(
+      submit,
+      course ? "儲存中…" : "建立中…",
+      () => runOperation({
+        key: course ? `course:update:${course.id}` : "course:create",
+        label: course ? "儲存課程" : "新增課程",
+        location: course ? `課程 → ${course.name} → 編輯` : "課程 → 新增課程",
+        blockedAction: course ? "儲存課程修改" : "建立課程",
+        reason: "課程資料目前無法安全寫入本機資料庫",
+        recommendation: "輸入內容仍保留在表單中；請稍後重試。",
+        execute: async () => {
+          if (course) return updateCourse(course.id, normalized);
+          id = await createCourse(normalized);
+          return Boolean(id);
+        },
+      }),
+    );
+    const saved = result.ok && Boolean(result.value);
     if (!saved) {
       submitting = false;
-      submit.disabled = false;
-      submit.removeAttribute("aria-busy");
-      submit.textContent = course ? "儲存" : "新增課程";
       showToast("課程無法儲存，輸入內容已保留");
       return;
     }

@@ -1,6 +1,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --color-app: #0b0b0c;
+    --color-grouped-background: #0b0b0c;
     --color-surface: #1c1c1e;
     --color-surface-secondary: #242426;
     --color-surface-raised: #111113;
@@ -19,6 +20,8 @@
     --color-success-soft: rgb(48 209 88 / 15%);
     --color-warning: #ff9f0a;
     --color-warning-soft: rgb(255 159 10 / 16%);
+    --color-selection: rgb(10 132 255 / 18%);
+    --color-disabled: rgb(142 142 147 / 28%);
     --color-focus-card: #242426;
     --color-focus-card-text: #f5f5f7;
     --color-focus-card-muted: #a1a1a6;
@@ -36,6 +39,7 @@
 
 :root[data-theme="dark"] {
   --color-app: #0b0b0c;
+  --color-grouped-background: #0b0b0c;
   --color-surface: #1c1c1e;
   --color-surface-secondary: #242426;
   --color-surface-raised: #111113;
@@ -54,6 +58,8 @@
   --color-success-soft: rgb(48 209 88 / 15%);
   --color-warning: #ff9f0a;
   --color-warning-soft: rgb(255 159 10 / 16%);
+  --color-selection: rgb(10 132 255 / 18%);
+  --color-disabled: rgb(142 142 147 / 28%);
   --color-focus-card: #242426;
   --color-focus-card-text: #f5f5f7;
   --color-focus-card-muted: #a1a1a6;

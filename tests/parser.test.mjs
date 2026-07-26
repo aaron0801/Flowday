@@ -34,7 +34,7 @@ function assertEntity(entity) {
 }
 
 function assertResultShape(result) {
-  assert.equal(result.parserVersion, "1.3.0");
+  assert.equal(result.parserVersion, "2.0.0");
   assert.equal(typeof result.rawText, "string");
   assert.ok(["plain-text", "multiline"].includes(result.sourceType));
   assert.ok(Array.isArray(result.assignments));

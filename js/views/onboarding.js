@@ -1,13 +1,133 @@
 import { migrateLegacyData } from "../data/legacy-migration.js";
+import { installDemoData } from "../data/demo-seed.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
-export function renderLegacyOnboarding(root, {
+function existingTaskData(runtime) {
+  return runtime.repository.list("courses").length
+    + runtime.repository.list("assignments").length;
+}
+
+async function saveFirstUsePreferences(runtime, {
+  displayName,
+  dataChoice,
+}) {
+  const existing = runtime.repository.list("user_preferences", { includeDeleted: true })[0];
+  const values = {
+    ...(existing?.values ?? {}),
+    displayName: String(displayName ?? "").trim().slice(0, 20),
+    onboardingComplete: true,
+    demoDataChoice: dataChoice,
+  };
+  await runtime.repository.mutate("user_preferences", {
+    ...existing,
+    id: existing?.id || crypto.randomUUID(),
+    values,
+  }, {
+    baseRevision: existing?.revision ?? 0,
+  });
+  await runtime.local.putMetadata("onboardingComplete", {
+    completedAt: new Date().toISOString(),
+    dataChoice,
+  });
+}
+
+export async function needsFirstUseOnboarding(runtime) {
+  const local = await runtime?.local?.getMetadata("onboardingComplete");
+  const cloudPreference = runtime?.repository
+    ?.list("user_preferences")
+    ?.[0]?.values?.onboardingComplete;
+  return local?.completedAt == null && cloudPreference !== true;
+}
+
+function renderProfileSetup(root, {
   runtime,
   onComplete,
+}) {
+  const hasExistingData = existingTaskData(runtime) > 0;
+  const accountName = runtime.authState?.user?.user_metadata?.full_name
+    ?? runtime.repository.list("user_preferences")[0]?.values?.displayName
+    ?? "";
+  setHTML(root, html`
+    <main class="page onboarding-page" aria-labelledby="first-use-title">
+      <header class="onboarding-header">
+        <p class="eyebrow">第一次使用</p>
+        <h1 id="first-use-title">設定你的 Flowday</h1>
+        <p>稱呼只用於首頁問候；之後可在個人化設定修改。</p>
+      </header>
+      <form data-first-use-form>
+        <label class="settings-field onboarding-name">
+          <span>你希望 Flowday 怎麼稱呼你？</span>
+          <input
+            name="displayName"
+            value="${accountName}"
+            maxlength="20"
+            autocomplete="name"
+            inputmode="text"
+          />
+        </label>
+        <fieldset class="onboarding-data-choice">
+          <legend>開始方式</legend>
+          ${hasExistingData
+            ? raw(html`
+                <div class="onboarding-choice is-selected">
+                  <strong>繼續使用目前資料</strong>
+                  <span>這個帳號已有課程或作業，不會再加入示範內容。</span>
+                </div>
+                <input type="hidden" name="dataChoice" value="existing" />
+              `)
+            : raw(html`
+                <label class="onboarding-choice">
+                  <input type="radio" name="dataChoice" value="empty" checked />
+                  <span><strong>建立空白帳號</strong><small>從自己的課程與作業開始。</small></span>
+                </label>
+                <label class="onboarding-choice">
+                  <input type="radio" name="dataChoice" value="demo" />
+                  <span><strong>載入示範資料</strong><small>加入可隨時刪除的示範課程與作業。</small></span>
+                </label>
+              `)}
+        </fieldset>
+        <p class="field-error" role="alert" data-first-use-error hidden></p>
+        <button class="button primary full" type="submit" data-first-use-submit>進入 Flowday</button>
+      </form>
+      <p class="auth-offline-note">刪除全部資料後，Flowday 不會自動重新產生示範資料。</p>
+    </main>
+  `);
+  qs("[name='displayName']", root)?.focus({ preventScroll: true });
+  qs("[data-first-use-form]", root).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = qs("[data-first-use-submit]", form);
+    const error = qs("[data-first-use-error]", form);
+    const data = new FormData(form);
+    const dataChoice = String(data.get("dataChoice") || (hasExistingData ? "existing" : "empty"));
+    submit.disabled = true;
+    submit.textContent = dataChoice === "demo" ? "正在安全載入示範資料…" : "正在準備 Flowday…";
+    error.hidden = true;
+    try {
+      if (dataChoice === "demo") await installDemoData(runtime.repository);
+      await saveFirstUsePreferences(runtime, {
+        displayName: data.get("displayName"),
+        dataChoice,
+      });
+      onComplete?.();
+    } catch {
+      submit.disabled = false;
+      submit.textContent = "進入 Flowday";
+      error.textContent = "設定尚未完成，既有資料沒有被刪除。請再試一次。";
+      error.hidden = false;
+    }
+  });
+}
+
+export function renderOnboarding(root, {
+  runtime,
+  onComplete,
+  skipLegacy = false,
 } = {}) {
   const inspection = runtime?.legacy;
-  if (!inspection?.hasData) {
-    onComplete?.();
+  const renderProfile = () => renderProfileSetup(root, { runtime, onComplete });
+  if (skipLegacy || !inspection?.hasData) {
+    renderProfile();
     return;
   }
   const summary = inspection.summary;
@@ -50,7 +170,7 @@ export function renderLegacyOnboarding(root, {
         checksum: inspection.checksum,
         at: new Date().toISOString(),
       });
-      onComplete?.();
+      renderProfile();
     } catch {
       button.disabled = false;
       button.textContent = "合併至我的帳號";
@@ -68,7 +188,7 @@ export function renderLegacyOnboarding(root, {
       checksum: inspection.checksum,
       at: new Date().toISOString(),
     });
-    onComplete?.();
+    renderProfile();
   });
   qs("[data-legacy-later]", root)?.addEventListener("click", async () => {
     await runtime.local.putMetadata("legacyDecision", {
@@ -76,6 +196,8 @@ export function renderLegacyOnboarding(root, {
       checksum: inspection.checksum,
       at: new Date().toISOString(),
     });
-    onComplete?.();
+    renderProfile();
   });
 }
+
+export const renderLegacyOnboarding = renderOnboarding;

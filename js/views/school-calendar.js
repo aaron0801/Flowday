@@ -3,16 +3,21 @@ import { icon } from "../components/icons.js";
 import { backHeader, emptyState } from "../components/ui.js";
 import { reportIssue } from "../diagnostics/diagnostics.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
+import { navigate } from "../router.js";
 import {
   acknowledgeSchoolCalendarReminder,
-  dismissSchoolCalendarReminder,
-  snoozeSchoolCalendarReminder,
 } from "../school-calendar/reminders.js";
 import {
   AUDIENCE_LABELS,
   CATEGORY_LABELS,
   IMPORTANCE_LABELS,
 } from "../school-calendar/constants.js";
+import {
+  hideSchoolEventDurable,
+  markSchoolEventHandledDurable,
+  updateSchoolEventStateDurable,
+  updateSchoolPreferencesDurable,
+} from "../school-calendar/durable-store.js";
 import { downloadSchoolCalendarIcs } from "../school-calendar/ics.js";
 import {
   groupSchoolCalendarEvents,
@@ -25,12 +30,9 @@ import {
 import {
   getSchoolCalendarEvent,
   getSchoolCalendarState,
-  hideSchoolCalendarEvent,
-  markSchoolCalendarEventHandled,
   reloadSchoolCalendarData,
   selectSchoolCalendarEvents,
   setSchoolCalendarUi,
-  updateSchoolCalendarEventState,
 } from "../school-calendar/store.js";
 import { tomorrowKey } from "../utils/date.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
@@ -45,6 +47,7 @@ const FILTER_OPTIONS = Object.freeze([
   ["handled", "已處理"],
   ["hidden", "已隱藏"],
 ]);
+const COMMON_FILTERS = new Set(["all", "important", "holiday", "examination"]);
 
 function eventCard(event) {
   const handled = event.userStatus === "handled";
@@ -176,8 +179,14 @@ function monthMarkup(events, ui) {
             `)
           : raw('<span class="school-month-day is-empty" aria-hidden="true"></span>'))}
       </div>
+      <div class="school-month-legend" aria-label="月曆圖例">
+        <strong>圖例</strong>
+        <span><i class="legend-today" aria-hidden="true"></i>今天</span>
+        <span><i class="legend-selected" aria-hidden="true"></i>已選取</span>
+        <span><i class="legend-events" aria-hidden="true"></i>有事件</span>
+      </div>
     </section>
-    <section class="school-month-events">
+    <section class="school-month-events" data-school-selected-events tabindex="-1">
       <div class="section-heading">
         <h2>${selected || "選擇日期"}</h2>
         <span class="section-count">${selectedEvents.length} 項</span>
@@ -218,7 +227,86 @@ function renderResults(root) {
   setHTML(content, html`${resultsMarkup()}`);
   bindResultActions(root);
   const count = qs("[data-school-event-count]", root);
-  if (count) count.textContent = `${selectSchoolCalendarEvents().length} 項`;
+  if (count) {
+    const visible = selectSchoolCalendarEvents().length;
+    const calendar = getSchoolCalendarState();
+    const total = calendar.events.filter((event) => !event.isHidden).length;
+    count.textContent = calendar.ui.searchQuery
+      ? `符合搜尋 ${visible} 項`
+      : calendar.ui.semester === "all"
+        ? `目前顯示 ${visible}／全學年 ${total}`
+        : `${calendar.ui.semester}：${visible} 項`;
+  }
+}
+
+function audienceCount(audience) {
+  return getSchoolCalendarState().events.filter((event) =>
+    audience === "all"
+      ? event.audience.includes("all")
+      : event.audience.includes(audience),
+  ).length;
+}
+
+function openSchoolCalendarFilters(root) {
+  const calendar = getSchoolCalendarState();
+  const selectedAudiences = new Set(calendar.preferences.audiences);
+  const sheet = openSheet({
+    title: "篩選校務事件",
+    className: "school-filter-sheet",
+    body: html`
+      <div class="school-filter-sections">
+        <fieldset>
+          <legend>事件類型</legend>
+          <div class="settings-group">
+            ${FILTER_OPTIONS.map(([value, label]) => raw(html`
+              <label class="settings-row">
+                <span>${label}</span>
+                <input type="radio" name="schoolFilterSheet" value="${value}" ${calendar.ui.filter === value ? raw("checked") : ""} />
+              </label>
+            `))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>適用身分</legend>
+          <p class="prototype-note">全校事件一定顯示；其他身分可逐項加入目前範圍。</p>
+          <div class="settings-group">
+            ${Object.entries(AUDIENCE_LABELS).map(([value, label]) => raw(html`
+              <label class="settings-row">
+                <span>${label}<small>${audienceCount(value)} 項</small></span>
+                <input
+                  type="checkbox"
+                  name="schoolAudience"
+                  value="${value}"
+                  ${value === "all" || selectedAudiences.has(value) ? raw("checked") : ""}
+                  ${value === "all" ? raw("disabled") : ""}
+                />
+              </label>
+            `))}
+          </div>
+        </fieldset>
+      </div>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-school-filter-cancel>取消</button>
+      <button class="button primary" type="button" data-school-filter-apply>套用</button>
+    `,
+  });
+  const layer = sheet.parentElement;
+  qs("[data-school-filter-cancel]", layer)?.addEventListener("click", () => closeSheet());
+  qs("[data-school-filter-apply]", layer)?.addEventListener("click", async () => {
+    const filter = qs('input[name="schoolFilterSheet"]:checked', sheet)?.value ?? "all";
+    const audiences = [
+      "all",
+      ...[...sheet.querySelectorAll('input[name="schoolAudience"]:checked:not(:disabled)')]
+        .map((input) => input.value),
+    ];
+    await updateSchoolPreferencesDurable({
+      audiences: [...new Set(audiences)],
+      showOtherAudiences: false,
+    });
+    setSchoolCalendarUi({ filter, selectedDate: "" });
+    closeSheet(() => renderSchoolCalendar(root));
+  });
 }
 
 export function renderSchoolCalendar(root) {
@@ -240,7 +328,7 @@ export function renderSchoolCalendar(root) {
 
         <div class="school-calendar-source-line">
           <span>南臺科技大學・115 學年度</span>
-          <span data-school-event-count>${selectSchoolCalendarEvents().length} 項</span>
+          <span data-school-event-count>目前顯示 ${selectSchoolCalendarEvents().length}／全學年 ${calendar.events.filter((event) => !event.isHidden).length}</span>
         </div>
 
         <div class="school-calendar-toolbar">
@@ -257,15 +345,21 @@ export function renderSchoolCalendar(root) {
             />
           </label>
 
-          <div class="segmented" role="radiogroup" aria-label="校務行事曆顯示模式">
-            <label>
-              <input type="radio" name="schoolCalendarView" value="list" ${ui.viewMode === "list" ? raw("checked") : ""} />
-              行程列表
-            </label>
-            <label>
-              <input type="radio" name="schoolCalendarView" value="month" ${ui.viewMode === "month" ? raw("checked") : ""} />
-              月曆模式
-            </label>
+          <div class="school-calendar-control-row">
+            <div class="segmented" role="radiogroup" aria-label="校務行事曆顯示模式">
+              <label>
+                <input type="radio" name="schoolCalendarView" value="list" ${ui.viewMode === "list" ? raw("checked") : ""} />
+                列表
+              </label>
+              <label>
+                <input type="radio" name="schoolCalendarView" value="month" ${ui.viewMode === "month" ? raw("checked") : ""} />
+                月曆
+              </label>
+            </div>
+            <button class="button secondary school-filter-button" type="button" data-school-open-filters>
+              ${raw(icon("filter"))}
+              篩選
+            </button>
           </div>
 
           <div class="segmented school-semester-switch" role="radiogroup" aria-label="選擇學期">
@@ -282,7 +376,7 @@ export function renderSchoolCalendar(root) {
           </div>
 
           <div class="school-calendar-filter-scroll" aria-label="校務行事曆篩選">
-            ${FILTER_OPTIONS.map(([value, label]) => raw(html`
+            ${FILTER_OPTIONS.filter(([value]) => COMMON_FILTERS.has(value)).map(([value, label]) => raw(html`
               <button
                 class="filter-chip ${ui.filter === value ? "is-active" : ""}"
                 type="button"
@@ -329,7 +423,10 @@ function bindSchoolCalendar(root) {
       renderSchoolCalendar(root);
     });
   });
-  qs("[data-school-calendar-export]", root)?.addEventListener("click", () => openCalendarExportSheet(root));
+  qs("[data-school-calendar-export]", root)?.addEventListener("click", () =>
+    navigate("/school-calendar/export"));
+  qs("[data-school-open-filters]", root)?.addEventListener("click", () =>
+    openSchoolCalendarFilters(root));
   bindResultActions(root);
 }
 
@@ -351,6 +448,13 @@ function bindResultActions(root) {
     button.addEventListener("click", () => {
       setSchoolCalendarUi({ selectedDate: button.dataset.schoolDate });
       renderResults(root);
+      requestAnimationFrame(() => {
+        qs("[data-school-selected-events]", root)?.focus({ preventScroll: true });
+        qs("[data-school-selected-events]", root)?.scrollIntoView({
+          block: "start",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        });
+      });
     });
   });
   qs("[data-action='reset-school-calendar-filters']", root)?.addEventListener("click", () => {
@@ -387,7 +491,7 @@ function openSchoolEventSheet(eventId, root) {
           <div><dt>目前狀態</dt><dd>${event.userStatus === "handled" ? "已處理" : "尚未處理"}</dd></div>
           <div><dt>提醒</dt><dd>${event.remindersEnabled === false ? "已關閉" : event.reminderPreset.map((day) => day ? `${day} 天前` : "當天").join("、") || "未設定"}</dd></div>
           <div><dt>官方更新</dt><dd>${event.sourceUpdatedAt}</dd></div>
-          <div><dt>來源位置</dt><dd>PDF 第 ${event.sourcePage} 頁・${event.sourcePosition}</dd></div>
+          <div><dt>官方來源</dt><dd>南臺科技大學 115 學年度行事曆・PDF 第 ${event.sourcePage} 頁</dd></div>
         </dl>
         ${event.sourceChanged
           ? raw(html`
@@ -407,36 +511,46 @@ function openSchoolEventSheet(eventId, root) {
           <button class="button primary full" type="button" data-event-handle>
             ${event.userStatus === "handled" ? "恢復為尚未處理" : "標記已處理"}
           </button>
-          <button class="button secondary full" type="button" data-event-reminders>管理提醒</button>
-          <button class="button secondary full" type="button" data-event-snooze>明天再提醒</button>
-          <button class="button ghost full" type="button" data-event-export>加入 Apple 行事曆</button>
-          <button class="button ghost full" type="button" data-event-hide>
-            ${event.isHidden ? "恢復顯示事件" : "隱藏事件"}
-          </button>
+          <button class="button secondary full" type="button" data-event-export>加入 Apple 行事曆</button>
+          <details class="school-event-more">
+            <summary>更多操作</summary>
+            <button class="button ghost full" type="button" data-event-reminders>管理提醒</button>
+            <button class="button ghost full" type="button" data-event-snooze>明天再提醒</button>
+            <button class="button ghost full" type="button" data-event-hide>
+              ${event.isHidden ? "恢復顯示事件" : "隱藏事件"}
+            </button>
+          </details>
           ${officialUrl
             ? raw(html`<a class="button ghost full" href="${officialUrl}" target="_blank" rel="noopener noreferrer">查看官方來源</a>`)
             : ""}
+          <details class="technical-disclosure">
+            <summary>技術資訊</summary>
+            <p>${event.sourcePosition}・${event.sourceRevision}</p>
+          </details>
         </div>
       </article>
     `,
   });
 
-  qs("[data-event-handle]", sheet)?.addEventListener("click", () => {
-    markSchoolCalendarEventHandled(event.id, event.userStatus !== "handled");
+  qs("[data-event-handle]", sheet)?.addEventListener("click", async () => {
+    await markSchoolEventHandledDurable(event.id, event.userStatus !== "handled");
     closeSheet(() => {
       renderSchoolCalendar(root);
       showToast(event.userStatus === "handled" ? "已恢復為尚未處理" : "已標記處理完成");
     });
   });
-  qs("[data-event-hide]", sheet)?.addEventListener("click", () => {
-    hideSchoolCalendarEvent(event.id, !event.isHidden);
+  qs("[data-event-hide]", sheet)?.addEventListener("click", async () => {
+    await hideSchoolEventDurable(event.id, !event.isHidden);
     closeSheet(() => {
       renderSchoolCalendar(root);
       showToast(event.isHidden ? "已恢復顯示事件" : "已隱藏事件");
     });
   });
-  qs("[data-event-snooze]", sheet)?.addEventListener("click", () => {
-    snoozeSchoolCalendarReminder(event.id, tomorrowKey());
+  qs("[data-event-snooze]", sheet)?.addEventListener("click", async () => {
+    await updateSchoolEventStateDurable(event.id, {
+      snoozedUntil: tomorrowKey(),
+      reminderState: "snoozed",
+    });
     closeSheet(() => {
       renderSchoolCalendar(root);
       showToast("會在明天再次提醒");
@@ -444,7 +558,24 @@ function openSchoolEventSheet(eventId, root) {
   });
   qs("[data-event-reminders]", sheet)?.addEventListener("click", () => openReminderEditor(event.id, root));
   qs("[data-event-export]", sheet)?.addEventListener("click", () => {
-    exportEvents([getSchoolCalendarEvent(event.id)], `${event.id}.ics`);
+    const preview = openSheet({
+      title: "匯出 1 項事件",
+      body: html`
+        <div class="stack">
+          <strong>${event.title}</strong>
+          <p>${schoolEventDateLabel(event, { includeYear: true })}</p>
+          <p class="prototype-note">Apple 行事曆可能已有手動加入的相同事件；Flowday 無法檢查所有既有重複項目。</p>
+        </div>
+      `,
+      footer: html`
+        <button class="button secondary" type="button" data-single-export-cancel>取消</button>
+        <button class="button primary" type="button" data-single-export-confirm>下載 .ics</button>
+      `,
+    });
+    qs("[data-single-export-cancel]", preview.parentElement).addEventListener("click", () => closeSheet());
+    qs("[data-single-export-confirm]", preview.parentElement).addEventListener("click", () => {
+      closeSheet(() => exportEvents([getSchoolCalendarEvent(event.id)], `${event.id}.ics`));
+    });
   });
 }
 
@@ -474,10 +605,10 @@ function openReminderEditor(eventId, root) {
       <button class="button primary" type="button" data-reminder-save>儲存</button>
     `,
   });
-  qs("[data-reminder-save]", sheet)?.addEventListener("click", () => {
+  qs("[data-reminder-save]", sheet)?.addEventListener("click", async () => {
     const offsets = [...sheet.querySelectorAll('input[type="checkbox"][value]:checked')]
       .map((input) => Number(input.value));
-    updateSchoolCalendarEventState(eventId, {
+    await updateSchoolEventStateDurable(eventId, {
       reminderPreset: offsets,
       remindersEnabled: qs("[data-reminders-enabled]", sheet)?.checked,
       reminderState: "scheduled",
@@ -488,43 +619,16 @@ function openReminderEditor(eventId, root) {
       renderSchoolCalendar(root);
     }));
   });
-  qs("[data-reminder-dismiss]", sheet)?.addEventListener("click", () => {
-    dismissSchoolCalendarReminder(eventId);
+  qs("[data-reminder-dismiss]", sheet)?.addEventListener("click", async () => {
+    await updateSchoolEventStateDurable(eventId, {
+      remindersEnabled: false,
+      reminderState: "dismissed",
+      snoozedUntil: null,
+    });
     closeSheet(() => closeSheet(() => {
       showToast("已關閉這個事件的提醒");
       renderSchoolCalendar(root);
     }));
-  });
-}
-
-function openCalendarExportSheet(root) {
-  const calendar = getSchoolCalendarState();
-  const currentSemesterEvents = selectSchoolCalendarEvents({
-    includeHidden: false,
-    semester: calendar.ui.semester,
-    filter: "all",
-    searchQuery: "",
-  });
-  const sheet = openSheet({
-    title: "匯出 Apple 行事曆",
-    body: html`
-      <div class="school-export-options">
-        <p>下載標準 .ics 檔後，可在 iPhone 的分享選單中選擇「行事曆」。</p>
-        <button class="settings-action" type="button" data-export-scope="all">匯出全部校務事件</button>
-        <button class="settings-action" type="button" data-export-scope="current">匯出目前學期</button>
-      </div>
-    `,
-  });
-  sheet.querySelectorAll("[data-export-scope]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const events = button.dataset.exportScope === "all"
-        ? calendar.events.filter((event) => !event.isHidden)
-        : currentSemesterEvents;
-      const filename = button.dataset.exportScope === "all"
-        ? "flowday-stust-115-full-year.ics"
-        : `flowday-stust-${calendar.ui.semester}.ics`;
-      exportEvents(events, filename);
-    });
   });
 }
 

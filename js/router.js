@@ -223,6 +223,9 @@ export function fallbackRoute(routeName = currentRoute().name) {
   if (routeName === "quick-paste") return "/";
   if (["diagnostic-detail", "diagnostics-report", "diagnostic-info"].includes(routeName)) return "/diagnostics";
   if (routeName === "diagnostics") return "/settings";
+  if (routeName === "notifications") return "/settings/notifications";
+  if (routeName.startsWith("settings-")) return "/settings";
+  if (routeName.startsWith("school-calendar-")) return "/school-calendar";
   if (routeName === "assignment-edit") {
     const assignmentId = currentRoute().id;
     return assignmentId ? `/assignments/${assignmentId}` : "/assignments";
@@ -252,6 +255,13 @@ export function previousRoute() {
 
 export function setNavigationGuard(guard = null) {
   navigationGuard = guard;
+}
+
+export function navigationSafetyState() {
+  return {
+    hasUnsavedGuard: Boolean(navigationGuard),
+    overlayCount: overlays.length,
+  };
 }
 
 export function openOverlay({ dismiss, onRequestClose = null }) {

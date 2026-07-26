@@ -1,13 +1,17 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows, courseStyle } from "../components/ui.js";
-import { createAssignments } from "../data/durable-actions.js";
+import {
+  createAssignments,
+  deleteAssignment,
+  updateAssignment,
+} from "../data/durable-actions.js";
 import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { confidenceLabel } from "../parser/confidence.js";
 import { buildReviewModel, parseAssignmentText } from "../parser/assignment-parser.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
-import { getCourse, getState, updateUi } from "../state.js";
+import { getAssignment, getCourse, getState, updateUi } from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 import {
@@ -58,6 +62,20 @@ const REVIEW_CATEGORIES = {
   reminders: { label: "提醒", singular: "提醒" },
   unknown: { label: "未分類內容", singular: "未分類內容" },
 };
+
+const INTENT_COPY = {
+  create: { label: "新增作業", action: "建立作業" },
+  update: { label: "補充或更新既有作業", action: "更新作業" },
+  postpone: { label: "變更既有作業截止日期", action: "更新截止日期" },
+  cancel: { label: "取消既有作業", action: "移至垃圾桶" },
+  "course-notice": { label: "課程通知", action: "仍要建立作業" },
+  "school-notice": { label: "校務通知", action: "仍要建立作業" },
+  unknown: { label: "內容用途需要確認", action: "仍要建立作業" },
+};
+
+function intentCopy(parsed) {
+  return INTENT_COPY[parsed?.intent?.type] ?? INTENT_COPY.unknown;
+}
 
 function confidenceBadge(item) {
   if (!item) return "";
@@ -251,6 +269,89 @@ function applyPreselectedCourse(parsed, courseId) {
   return contextual;
 }
 
+function parsedAssignmentPayload(assignment, parsed) {
+  return {
+    title: assignment.title,
+    courseId: assignment.courseId,
+    dueDate: assignment.dueDate,
+    dueTime: assignment.dueTime,
+    subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
+    deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
+    teacherRequirements: assignment.requirements.map((item) => item.value),
+    gradingCriteria: assignment.gradingCriteria.map((item) => item.value),
+    notes: [...assignment.notes, ...assignment.reminders, ...assignment.unknown]
+      .map((item) => item.value)
+      .join("\n"),
+    nextTaskId: assignment.nextTaskId,
+    originalAnnouncement: parsed.rawText,
+    parserVersion: parsed.parserVersion,
+    parsedAt: parsed.createdAt,
+    sourceSegments: assignment.sourceSegments,
+    parserWarnings: [...parsed.warnings, ...assignment.warnings],
+  };
+}
+
+function itemText(item) {
+  return String(item?.title ?? item?.value ?? item ?? "").trim();
+}
+
+function mergeUniqueItems(existing = [], incoming = []) {
+  const seen = new Set();
+  return [...existing, ...incoming].filter((item) => {
+    const key = itemText(item).toLocaleLowerCase("zh-Hant").replace(/\s+/g, "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mergeText(existing, incoming) {
+  return mergeUniqueItems(
+    String(existing ?? "").split("\n"),
+    String(incoming ?? "").split("\n"),
+  ).map(itemText).join("\n");
+}
+
+async function applyParsedChange({ draft, parsed, values }) {
+  const mode = parsed.forceCreate ? "create" : parsed.intent?.type ?? "create";
+  const targetId = draft.targetAssignmentId;
+  if (mode === "create" || !targetId) {
+    return {
+      mode: "create",
+      ids: await createAssignments(values.map((assignment) => parsedAssignmentPayload(assignment, parsed))),
+    };
+  }
+  const existing = getAssignment(targetId);
+  if (!existing) throw new Error("要更新的作業已不存在");
+  if (mode === "cancel") {
+    const removed = await deleteAssignment(targetId);
+    if (!removed) throw new Error("作業無法移至垃圾桶");
+    return { mode, ids: [targetId] };
+  }
+
+  const incoming = parsedAssignmentPayload(values[0], parsed);
+  const changed = {
+    title: existing.title,
+    courseId: existing.courseId,
+    dueDate: incoming.dueDate || undefined,
+    dueTime: incoming.dueDate ? incoming.dueTime : undefined,
+    subtasks: mergeUniqueItems(existing.subtasks, incoming.subtasks),
+    deliverables: mergeUniqueItems(existing.deliverables, incoming.deliverables),
+    teacherRequirements: mergeUniqueItems(existing.teacherRequirements, incoming.teacherRequirements),
+    gradingCriteria: mergeUniqueItems(existing.gradingCriteria, incoming.gradingCriteria),
+    notes: mergeText(existing.notes, incoming.notes),
+    nextTaskId: existing.nextStepId || incoming.nextTaskId,
+    originalAnnouncement: mergeText(existing.originalAnnouncement, parsed.rawText),
+    parserVersion: parsed.parserVersion,
+    parsedAt: parsed.createdAt,
+    sourceSegments: [...(existing.sourceSegments ?? []), ...(incoming.sourceSegments ?? [])],
+    parserWarnings: [...(existing.parserWarnings ?? []), ...incoming.parserWarnings],
+  };
+  const updated = await updateAssignment(targetId, changed);
+  if (!updated) throw new Error("作業更新失敗");
+  return { mode, ids: [targetId] };
+}
+
 export function renderQuickPaste(root) {
   const draft = getState().ui.quickPaste ?? { sourceText: "", parsed: null };
   const fallback = returnRoute(draft);
@@ -275,7 +376,7 @@ export function renderQuickPaste(root) {
           <label for="teacher-assignment-text">老師公告或訊息</label>
           <textarea
             id="teacher-assignment-text"
-            class="paste-area"
+            class="paste-area ${draft.sourceText.trim() ? "has-content" : ""}"
             maxlength="5000"
             placeholder="例如：家具設計下週五前完成模型，需附三視圖與 PDF…"
             data-paste-source
@@ -287,7 +388,7 @@ export function renderQuickPaste(root) {
         </div>
         <div class="quick-paste-actions">
           <button class="button secondary" type="button" data-paste-clipboard>貼上</button>
-          <button class="button ghost" type="button" data-paste-clear>清除</button>
+          <button class="button ghost" type="button" data-paste-clear ${draft.sourceText.trim() ? "" : raw("hidden")}>清除</button>
         </div>
         <p class="field-error" data-paste-error></p>
         <button class="button primary full" type="submit" data-paste-submit ${draft.sourceText.trim() ? "" : raw("disabled")}>整理內容</button>
@@ -300,16 +401,20 @@ export function renderQuickPaste(root) {
   const count = qs("[data-paste-count]", form);
   const error = qs("[data-paste-error]", form);
   const submit = qs("[data-paste-submit]", form);
+  const clear = qs("[data-paste-clear]", form);
   const resizeTextarea = () => {
     source.style.height = "auto";
-    source.style.height = `${Math.min(Math.max(source.scrollHeight, 260), 420)}px`;
+    const minimum = source.value.trim() ? 240 : 160;
+    source.style.height = `${Math.min(Math.max(source.scrollHeight, minimum), 420)}px`;
     source.style.overflowY = source.scrollHeight > 420 ? "auto" : "hidden";
+    source.classList.toggle("has-content", Boolean(source.value.trim()));
   };
   const syncDraft = () => {
     stage = quickPasteDraftStage({ rawText: source.value });
     setUnsaved(stage !== QUICK_PASTE_DRAFT_STAGE.BLANK);
     count.textContent = `${source.value.length} / 5000`;
     submit.disabled = !source.value.trim();
+    clear.hidden = !source.value.trim();
     resizeTextarea();
     updateUi("quickPaste", {
       sourceText: source.value,
@@ -321,7 +426,7 @@ export function renderQuickPaste(root) {
   };
   resizeTextarea();
   source.addEventListener("input", syncDraft);
-  qs("[data-paste-clear]", form).addEventListener("click", () => {
+  clear.addEventListener("click", () => {
     source.value = "";
     error.textContent = "";
     syncDraft();
@@ -371,7 +476,10 @@ export function renderQuickPaste(root) {
       execute: async ({ signal }) => {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         if (signal.aborted) return null;
-        return parseAssignmentText(value, { courses: getState().courses });
+        return parseAssignmentText(value, {
+          courses: getState().courses,
+          assignments: getState().assignments,
+        });
       },
     }));
     if (!result.ok || !result.value?.assignments?.length) {
@@ -415,6 +523,8 @@ export function renderQuickPasteConfirm(root) {
     renderSummary(root, draft, fallback);
     return;
   }
+  const copy = intentCopy(parsed);
+  const operationMode = parsed.forceCreate ? "create" : parsed.intent?.type ?? "create";
 
   setHTML(root, html`
     <div class="page editor-page quick-confirm-page">
@@ -430,11 +540,18 @@ export function renderQuickPasteConfirm(root) {
         <p>先看緊湊摘要，需要修改時再展開區塊；所有內容建立前都能調整。</p>
       </div>
 
-      <form class="editor-form quick-confirm-form" data-confirm-form novalidate>
+      <form id="quick-confirm-form" class="editor-form quick-confirm-form quick-paste-review" data-confirm-form novalidate>
         ${parsed.assignments.map((assignment, index) => reviewAssignment(assignment, index))}
-
-        <button class="button primary full confirm-create-button" type="submit">建立作業</button>
       </form>
+      <footer class="quick-paste-footer">
+        <button
+          class="button ${operationMode === "cancel" ? "danger" : "primary"} full confirm-create-button"
+          type="submit"
+          form="quick-confirm-form"
+        >
+          ${operationMode === "create" ? "建立作業" : copy.action}
+        </button>
+      </footer>
     </div>
   `);
 
@@ -458,55 +575,79 @@ export function renderQuickPasteConfirm(root) {
     event.preventDefault();
     const values = collectReviewValues(form, parsed);
     if (!values) return;
-    const submit = qs(".confirm-create-button", form);
-    const result = await withPendingButton(submit, "建立中…", async () => runOperation({
-      key: "quick-paste:create",
-      label: "建立整理後的作業",
-      issueType: "assignment-create-failed",
-      location: "快速貼上作業 → 確認與修正",
-      blockedAction: "建立作業",
-      reason: "至少一份整理結果無法建立",
-      recommendation: "整理結果與原文已保留；確認作業名稱與課程後再試一次。",
-      execute: () => createAssignments(values.map((assignment) => ({
-        title: assignment.title,
-        courseId: assignment.courseId,
-        dueDate: assignment.dueDate,
-        dueTime: assignment.dueTime,
-        subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
-        deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
-        teacherRequirements: assignment.requirements.map((item) => item.value),
-        gradingCriteria: assignment.gradingCriteria.map((item) => item.value),
-        notes: [...assignment.notes, ...assignment.reminders, ...assignment.unknown]
-          .map((item) => item.value)
-          .join("\n"),
-        nextTaskId: assignment.nextTaskId,
-        originalAnnouncement: parsed.rawText,
-        parserVersion: parsed.parserVersion,
-        parsedAt: parsed.createdAt,
-        sourceSegments: assignment.sourceSegments,
-        parserWarnings: [...parsed.warnings, ...assignment.warnings],
-      }))),
-    }));
-    if (!result.ok) {
-      showToast("有作業建立失敗，請檢查必填欄位");
+    const perform = async () => {
+      const submit = qs(".confirm-create-button", root);
+      const pendingLabel = operationMode === "create"
+        ? "建立中…"
+        : operationMode === "cancel"
+          ? "移動中…"
+          : "更新中…";
+      const result = await withPendingButton(submit, pendingLabel, async () => runOperation({
+        key: `quick-paste:${operationMode}`,
+        label: `${copy.action}整理結果`,
+        issueType: operationMode === "create" ? "assignment-create-failed" : "assignment-update-failed",
+        location: "快速貼上作業 → 確認與修正",
+        blockedAction: copy.action,
+        reason: `${copy.action}無法完成`,
+        recommendation: "整理結果與原文已保留；請確認內容後再試一次。",
+        execute: () => applyParsedChange({ draft, parsed, values }),
+      }));
+      if (!result.ok) {
+        showToast(`${copy.action}失敗，內容仍保留`);
+        return;
+      }
+      const { ids, mode } = result.value;
+      stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
+      setUnsaved(false);
+      setNavigationGuard(null);
+      if (mode === "create") {
+        updateUi("quickPaste", {
+          ...draft,
+          stage: "complete",
+          createdIds: ids,
+          created: true,
+        });
+        renderQuickPasteConfirm(root);
+        return;
+      }
+      updateUi("quickPaste", {
+        sourceText: "",
+        parsed: null,
+        stage: "input",
+        createdIds: [],
+        created: false,
+        returnTo: fallback,
+        preselectedCourseId: "",
+      });
+      if (mode === "cancel") {
+        showToast("作業已移至垃圾桶，可從資料管理復原");
+        navigate(fallback, { replace: true, bypassGuard: true });
+      } else {
+        showToast("作業已更新");
+        navigate(`/assignments/${ids[0]}`, { replace: true, bypassGuard: true });
+      }
+    };
+    if (operationMode === "cancel") {
+      const target = getAssignment(draft.targetAssignmentId);
+      openConfirm({
+        title: `要取消「${target?.title ?? "這份作業"}」嗎？`,
+        message: "作業會移至垃圾桶，不會立即永久刪除；你可以從資料管理復原。",
+        confirmLabel: "移至垃圾桶",
+        danger: true,
+        onConfirm: perform,
+      });
       return;
     }
-    const ids = result.value;
-    stage = QUICK_PASTE_DRAFT_STAGE.CREATED;
-    setUnsaved(false);
-    setNavigationGuard(null);
-    updateUi("quickPaste", {
-      ...draft,
-      stage: "complete",
-      createdIds: ids,
-      created: true,
-    });
-    renderQuickPasteConfirm(root);
+    await perform();
   });
 }
 
 function renderSummary(root, draft, fallback) {
   const parsed = draft.parsed;
+  const copy = intentCopy(parsed);
+  const matches = parsed.existingAssignmentMatches ?? [];
+  const requiresExisting = ["update", "postpone", "cancel"].includes(parsed.intent?.type);
+  const canApplyExisting = requiresExisting && matches.length > 0;
   setHTML(root, html`
     <div class="page editor-page quick-confirm-page">
       <header class="editor-header">
@@ -519,12 +660,46 @@ function renderSummary(root, draft, fallback) {
         <h2>整理完成</h2>
         <p>Flowday 只整理可辨識內容；不確定的資訊會保留給你確認。</p>
       </div>
+      <section class="parser-intent card" aria-labelledby="parser-intent-title">
+        <div>
+          <span class="eyebrow">內容用途</span>
+          <h2 id="parser-intent-title">${copy.label}</h2>
+          <p>${canApplyExisting
+            ? "Flowday 找到可能的既有作業；確認後才會套用，不會直接覆蓋。"
+            : parsed.shouldCreate
+              ? "內容會先進入確認頁，不會直接建立。"
+              : "這段內容不像明確的新作業；只有你明確選擇後才會繼續建立。"}</p>
+        </div>
+        ${canApplyExisting
+          ? raw(html`
+              <fieldset class="existing-match-list">
+                <legend>選擇要更新的作業</legend>
+                ${matches.map((match, index) => raw(html`
+                  <label class="option-row">
+                    <input
+                      type="radio"
+                      name="existing-assignment"
+                      value="${match.assignmentId}"
+                      ${index === 0 ? raw("checked") : ""}
+                    />
+                    <span>
+                      <strong>${match.title}</strong>
+                      <small>${match.confidence === "high" ? "高度符合" : "建議確認"}</small>
+                    </span>
+                  </label>
+                `))}
+              </fieldset>
+            `)
+          : ""}
+      </section>
       ${parsedSummary(parsed)}
       ${parsed.warnings.length
         ? raw(html`<div class="parser-warning-list">${parsed.warnings.map((warning) => raw(html`<p>${warning.message}</p>`))}</div>`)
         : ""}
       <div class="stack review-summary-actions">
-        <button class="button primary full" type="button" data-summary-review>確認與修正</button>
+        <button class="button primary full" type="button" data-summary-review>
+          ${canApplyExisting ? `${copy.action}前確認` : parsed.shouldCreate ? "確認與修正" : copy.action}
+        </button>
         ${parsed.assignments.length > 1
           ? raw(html`<button class="button secondary full" type="button" data-summary-merge>合併成一份</button>`)
           : ""}
@@ -556,13 +731,17 @@ function renderSummary(root, draft, fallback) {
       showToast("請至少選擇一份作業");
       return;
     }
+    const targetAssignmentId = qs('input[name="existing-assignment"]:checked', root)?.value ?? "";
+    const forceCreate = !parsed.shouldCreate || (requiresExisting && !targetAssignmentId);
     updateUi("quickPaste", {
       ...draft,
       stage: "review",
       parsed: {
         ...parsed,
+        forceCreate,
         assignments: parsed.assignments.filter((assignment) => selected.includes(assignment.id)),
       },
+      targetAssignmentId,
       selectedAssignmentIds: selected,
     });
     renderQuickPasteConfirm(root);
@@ -627,7 +806,7 @@ function reviewAssignment(assignment, index) {
           <div class="date-settings card">
             <label class="date-setting-row field" data-review-field="dueDate">
               <span>截止日期</span>
-              <input type="date" data-review-date value="${assignment.dueDate.value}" aria-label="截止日期" required />
+              <input type="date" data-review-date value="${assignment.dueDate.value}" aria-label="截止日期" />
               <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
               <span class="field-error"></span>
               <span class="date-setting-chevron" aria-hidden="true">›</span>
@@ -817,7 +996,6 @@ function collectReviewValues(form, parsed) {
     const invalid = [
       [title, "title", "請輸入作業名稱"],
       [courseId, "courseId", "請選擇課程"],
-      [dueDate, "dueDate", "請確認截止日期"],
     ].find(([value]) => !value);
     if (invalid) {
       const field = qs(`[data-review-field="${invalid[1]}"]`, section);

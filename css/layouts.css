@@ -20,6 +20,17 @@ body.is-fullscreen-route .bottom-nav {
   display: none;
 }
 
+body.is-auth-gate .app-main {
+  display: grid;
+  min-height: 100dvh;
+  padding-bottom: max(var(--space-6), env(safe-area-inset-bottom));
+  place-items: center;
+}
+
+body.is-auth-gate .bottom-nav {
+  display: none;
+}
+
 .page {
   width: min(100%, var(--page-max));
   margin: 0 auto;

@@ -10,6 +10,7 @@ import {
 import { openAddMenu } from "../modals/add-menu.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import { runOperation } from "../diagnostics/operations.js";
 import {
   completeAssignment,
   reopenAssignment,
@@ -321,12 +322,38 @@ function bindHome(root) {
   root.querySelectorAll("[data-check-type='today']").forEach((input) => {
     input.addEventListener("change", async () => {
       const wasDone = !input.checked;
-      await toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
+      const result = await runOperation({
+        key: `task:toggle:${input.dataset.assignmentId}:${input.dataset.itemId}`,
+        label: input.checked ? "完成今日任務" : "恢復今日任務",
+        location: "首頁 → 今天",
+        blockedAction: input.checked ? "完成今日任務" : "恢復今日任務",
+        recommendation: "原本任務狀態仍保留；請稍後再試。",
+        execute: () => toggleSubtask(
+          input.dataset.assignmentId,
+          input.dataset.itemId,
+          input.checked,
+        ),
+      });
+      if (!result.ok) {
+        input.checked = wasDone;
+        return;
+      }
       renderHome(root);
       showToast(input.checked ? "已完成今日任務" : "已恢復今日任務", {
         actionLabel: "復原",
         onAction: async () => {
-          await toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
+          await runOperation({
+            key: `task:undo:${input.dataset.assignmentId}:${input.dataset.itemId}`,
+            label: "復原今日任務",
+            location: "首頁 → 今天",
+            blockedAction: "復原剛才的完成操作",
+            recommendation: "請進入作業詳情確認目前狀態。",
+            execute: () => toggleSubtask(
+              input.dataset.assignmentId,
+              input.dataset.itemId,
+              wasDone,
+            ),
+          });
           renderHome(root);
         },
       });
@@ -344,12 +371,27 @@ function offerCompletionFromHome(assignmentId, root) {
     confirmLabel: "標記完成",
     cancelLabel: "稍後再說",
     onConfirm: async () => {
-      await completeAssignment(assignmentId);
+      const result = await runOperation({
+        key: `assignment:complete:${assignmentId}`,
+        label: "標記作業完成",
+        location: "首頁",
+        blockedAction: `將「${assignment.title}」標記完成`,
+        recommendation: "作業仍保留在未完成列表；請稍後再試。",
+        execute: () => completeAssignment(assignmentId),
+      });
+      if (!result.ok) return;
       renderHome(root);
       showToast("作業已移到已完成作業", {
         actionLabel: "復原",
         onAction: async () => {
-          await reopenAssignment(assignmentId);
+          await runOperation({
+            key: `assignment:reopen:${assignmentId}`,
+            label: "復原完成作業",
+            location: "首頁",
+            blockedAction: `重新開啟「${assignment.title}」`,
+            recommendation: "請到已完成作業頁確認目前狀態。",
+            execute: () => reopenAssignment(assignmentId),
+          });
           renderHome(root);
         },
       });

@@ -12,6 +12,7 @@ import { openCoursePicker } from "../modals/course-picker.js";
 import { openRescheduleSheet } from "../modals/reschedule.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import { runOperation } from "../diagnostics/operations.js";
 import {
   setAssignmentSort,
   setAssignmentViewMode,
@@ -183,7 +184,15 @@ async function toggleAssignmentViewMode(root) {
     "assignmentId",
   );
   const next = selectAssignmentList().viewMode === "compact" ? "detailed" : "compact";
-  await setAssignmentViewMode(next);
+  const operation = await runOperation({
+    key: "preferences:assignment-view",
+    label: "切換作業顯示",
+    location: "作業",
+    blockedAction: "切換作業顯示模式",
+    recommendation: "目前顯示與排序不變；請稍後再試。",
+    execute: () => setAssignmentViewMode(next),
+  });
+  if (!operation.ok) return;
   updateAssignmentResults(root);
   updateAssignmentViewModeButton(root);
   restoreVisibleAnchor(
@@ -481,7 +490,15 @@ function openSortSheet(root) {
   });
   sheet.querySelectorAll("[data-sort-option]").forEach((button) => {
     button.addEventListener("click", async () => {
-      await setAssignmentSort(button.dataset.sortOption);
+      const operation = await runOperation({
+        key: "preferences:assignment-sort",
+        label: "變更作業排序",
+        location: "作業",
+        blockedAction: "儲存作業排序",
+        recommendation: "原本排序仍保留；請稍後再試。",
+        execute: () => setAssignmentSort(button.dataset.sortOption),
+      });
+      if (!operation.ok) return;
       closeSheet(() => {
         qs("[data-assignment-sort-label]", root).textContent = button.dataset.sortOption;
         qs("[data-action='sort-assignments']", root).setAttribute(

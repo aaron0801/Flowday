@@ -111,6 +111,7 @@ export function schoolCalendarNotificationCapability(environment = {}) {
 
 export function startSchoolCalendarReminderChecks({
   onReminders = () => {},
+  shouldDeliver = () => true,
   now = () => new Date(),
   intervalMs = 60 * 60 * 1000,
 } = {}) {
@@ -122,6 +123,7 @@ export function startSchoolCalendarReminderChecks({
     const currentDate = localDateKey(reference);
     if (currentDate === lastDate && doc?.visibilityState === "hidden") return [];
     lastDate = currentDate;
+    if (!shouldDeliver(reference)) return [];
     const reminders = checkSchoolCalendarReminders(reference);
     if (reminders.length) onReminders(reminders);
     return reminders;

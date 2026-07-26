@@ -1,4 +1,6 @@
-const CACHE_NAME = "flowday-shell-v17";
+const CACHE_NAME = "flowday-local-shell-v18";
+const CACHE_PREFIX = "flowday-local-";
+const APP_SCOPE = "/";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -17,8 +19,24 @@ const APP_SHELL = [
   "./css/themes.css",
   "./css/responsive.css",
   "./js/app.js",
+  "./js/bootstrap.js",
   "./js/metadata.js",
-  "./js/metadata.js?v=17",
+  "./js/metadata.js?v=18",
+  "./js/ai/parser-provider.js",
+  "./js/auth/auth-controller.js",
+  "./js/auth/supabase-client.js",
+  "./js/config/environments.js",
+  "./js/config/runtime-config.js",
+  "./js/data/backup.js",
+  "./js/data/checksum.js",
+  "./js/data/demo-seed.js",
+  "./js/data/durable-actions.js",
+  "./js/data/indexed-db.js",
+  "./js/data/legacy-migration.js",
+  "./js/data/mappers.js",
+  "./js/data/repository.js",
+  "./js/data/schema.js",
+  "./js/data/trash-service.js",
   "./js/route-definitions.js",
   "./js/router.js",
   "./js/state.js",
@@ -31,6 +49,10 @@ const APP_SHELL = [
   "./js/diagnostics/startup-recovery.js",
   "./js/diagnostics/report.js",
   "./js/diagnostics/validation.js",
+  "./js/notifications/service.js",
+  "./js/notifications/web-push-adapter.js",
+  "./js/platform/runtime.js",
+  "./js/pwa/service-worker-registration.js",
   "./js/school-calendar/constants.js",
   "./js/school-calendar/fingerprint.js",
   "./js/school-calendar/schema.js",
@@ -38,6 +60,8 @@ const APP_SHELL = [
   "./js/school-calendar/selectors.js",
   "./js/school-calendar/reminders.js",
   "./js/school-calendar/ics.js",
+  "./js/school-calendar/durable-store.js",
+  "./js/sync/sync-engine.js",
   "./js/utils/dom.js",
   "./js/utils/date.js",
   "./js/utils/theme.js",
@@ -48,6 +72,7 @@ const APP_SHELL = [
   "./js/components/icons.js",
   "./js/components/ui.js",
   "./js/components/feedback.js",
+  "./js/views/account-sync.js",
   "./js/views/home.js",
   "./js/views/assignments.js",
   "./js/views/completed-assignments.js",
@@ -55,13 +80,23 @@ const APP_SHELL = [
   "./js/views/assignment-edit.js",
   "./js/views/courses.js",
   "./js/views/course-detail.js",
+  "./js/views/conflicts.js",
+  "./js/views/data-management.js",
   "./js/views/settings.js",
   "./js/views/diagnostics.js",
   "./js/views/diagnostic-detail.js",
   "./js/views/diagnostic-info.js",
   "./js/views/diagnostic-report.js",
   "./js/views/safe-mode.js",
+  "./js/views/login.js",
+  "./js/views/notifications.js",
+  "./js/views/onboarding.js",
   "./js/views/school-calendar.js",
+  "./js/views/school-calendar-export.js",
+  "./js/views/school-calendar-hidden.js",
+  "./js/views/settings-home.js",
+  "./js/views/settings-sections.js",
+  "./js/views/trash.js",
   "./js/views/not-found.js",
   "./js/views/quick-paste.js",
   "./js/parser/assignment-parser.js",
@@ -74,6 +109,7 @@ const APP_SHELL = [
   "./js/parser/entity-normalizer.js",
   "./js/parser/enumeration.js",
   "./js/parser/extractor.js",
+  "./js/parser/intent-parser.js",
   "./js/parser/normalize.js",
   "./js/parser/parser-version.js",
   "./js/parser/review-model.js",
@@ -91,16 +127,23 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))),
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key)),
+      )),
   );
   self.clients.claim();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -109,6 +152,15 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!url.pathname.startsWith(scopePath) || !url.pathname.startsWith(APP_SCOPE)) return;
+
+  const isOAuthCallback = url.searchParams.has("code")
+    || url.searchParams.get("flowday_auth") === "callback";
+  if (isOAuthCallback) {
+    event.respondWith(fetch(request));
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(

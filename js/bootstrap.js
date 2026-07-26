@@ -7,9 +7,11 @@ import {
 } from "./platform/runtime.js";
 import { listLocalAccounts } from "./data/indexed-db.js";
 import { renderLogin } from "./views/login.js";
-import { renderLegacyOnboarding } from "./views/onboarding.js";
+import { needsFirstUseOnboarding, renderOnboarding } from "./views/onboarding.js";
+import { initializeServiceWorkerRegistration } from "./pwa/service-worker-registration.js";
 
 const root = document.querySelector("#app");
+initializeServiceWorkerRegistration();
 
 async function startApplication() {
   await hydrateLegacyStateFromRuntime();
@@ -22,11 +24,14 @@ async function startApplication() {
 
 async function continueAfterMigration(runtime) {
   const decision = await runtime.local.getMetadata("legacyDecision");
-  if (runtime.legacy?.hasData && decision?.checksum !== runtime.legacy.checksum) {
+  const needsMigrationDecision =
+    runtime.legacy?.hasData && decision?.checksum !== runtime.legacy.checksum;
+  if (needsMigrationDecision || await needsFirstUseOnboarding(runtime)) {
     document.body.classList.add("is-auth-gate");
-    renderLegacyOnboarding(root, {
+    renderOnboarding(root, {
       runtime,
       onComplete: () => startApplication(),
+      skipLegacy: !needsMigrationDecision,
     });
     return;
   }

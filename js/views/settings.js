@@ -10,7 +10,7 @@ import {
 import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { runOperation, runStateTransaction } from "../diagnostics/operations.js";
 import { buildDiagnosticReport } from "../diagnostics/report.js";
-import { APP_METADATA, shortGitCommit } from "../metadata.js?v=17";
+import { APP_METADATA, shortGitCommit } from "../metadata.js?v=18";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {

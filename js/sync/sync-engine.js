@@ -19,6 +19,51 @@ function nextRetry(attempts, now = Date.now()) {
   return new Date(now + delay).toISOString();
 }
 
+const MERGE_IGNORED_KEYS = new Set([
+  "revision",
+  "updated_at",
+  "client_mutation_id",
+  "last_modified_device_id",
+  "_key",
+  "_entityType",
+  "_accountId",
+]);
+
+function sameValue(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+export function threeWayMerge(baseEntity, localEntity, serverEntity) {
+  if (!baseEntity || !localEntity || !serverEntity) {
+    return { canMerge: false, merged: null, conflictingFields: ["missing-base"] };
+  }
+  const merged = { ...serverEntity };
+  const conflictingFields = [];
+  const keys = new Set([
+    ...Object.keys(baseEntity),
+    ...Object.keys(localEntity),
+    ...Object.keys(serverEntity),
+  ]);
+  for (const key of keys) {
+    if (MERGE_IGNORED_KEYS.has(key)) continue;
+    const base = baseEntity[key];
+    const local = localEntity[key];
+    const server = serverEntity[key];
+    if (sameValue(local, server) || sameValue(local, base)) {
+      merged[key] = server;
+    } else if (sameValue(server, base)) {
+      merged[key] = local;
+    } else {
+      conflictingFields.push(key);
+    }
+  }
+  return {
+    canMerge: conflictingFields.length === 0,
+    merged: conflictingFields.length ? null : merged,
+    conflictingFields,
+  };
+}
+
 export class SyncEngine {
   constructor({
     client,
@@ -117,6 +162,7 @@ export class SyncEngine {
             entityType: mutation.entityType,
             entityId: mutation.entityId,
             baseRevision: mutation.baseRevision,
+            baseEntity: mutation.baseEntity,
             localEntity: mutation.payload,
             serverEntity: data.server_entity,
             serverRevision: data.server_revision,
@@ -148,6 +194,51 @@ export class SyncEngine {
       if (error) throw error;
       await this.repository.applyRemoteRows(table, data ?? []);
     }
+  }
+
+  async resolveConflict(conflictKey, strategy) {
+    const conflicts = await this.local.listConflicts();
+    const conflict = conflicts.find((item) => item.key === conflictKey);
+    if (!conflict) throw new Error("找不到同步衝突");
+    if (strategy === "cloud") {
+      if (!conflict.serverEntity) throw new Error("雲端版本已不存在");
+      await this.repository.applyRemoteRows(conflict.entityType, [conflict.serverEntity]);
+      await this.local.resolveConflict(conflict.key, {
+        resolution: "cloud",
+        removeMutationSequence: conflict.mutationSequence,
+      });
+    } else if (strategy === "local") {
+      await this.local.resolveConflict(conflict.key, {
+        resolution: "local",
+        removeMutationSequence: conflict.mutationSequence,
+      });
+      await this.repository.mutate(conflict.entityType, {
+        ...conflict.localEntity,
+        revision: conflict.serverRevision ?? 0,
+      }, {
+        baseRevision: conflict.serverRevision ?? 0,
+      });
+    } else if (strategy === "merge") {
+      const result = threeWayMerge(
+        conflict.baseEntity,
+        conflict.localEntity,
+        conflict.serverEntity,
+      );
+      if (!result.canMerge) throw new Error("同一欄位同時被修改，需要手動選擇版本");
+      await this.local.resolveConflict(conflict.key, {
+        resolution: "merge",
+        removeMutationSequence: conflict.mutationSequence,
+      });
+      await this.repository.mutate(conflict.entityType, {
+        ...result.merged,
+        revision: conflict.serverRevision ?? 0,
+      }, {
+        baseRevision: conflict.serverRevision ?? 0,
+      });
+    } else {
+      throw new TypeError("未知的衝突處理方式");
+    }
+    return this.sync("conflict-resolution");
   }
 
   startRealtime() {

@@ -13,7 +13,12 @@ import {
   resetCriticalFailures,
   safeModeState,
 } from "./diagnostics/safe-mode.js";
-import { APP_METADATA } from "./metadata.js?v=17";
+import {
+  checkAssignmentNotifications,
+  isWithinQuietHours,
+  notificationRules,
+} from "./notifications/service.js";
+import { flowdayRuntime } from "./platform/runtime.js";
 import {
   back,
   currentRoute,
@@ -33,20 +38,35 @@ import { applyTheme } from "./utils/theme.js";
 import { initViewportSupport } from "./utils/viewport.js";
 import { renderAssignmentDetail } from "./views/assignment-detail.js";
 import { renderAssignmentEdit } from "./views/assignment-edit.js";
+import { renderAccountSync } from "./views/account-sync.js";
 import { renderAssignments } from "./views/assignments.js";
 import { renderCompletedAssignments } from "./views/completed-assignments.js";
 import { renderCourseDetail } from "./views/course-detail.js";
 import { renderCourses } from "./views/courses.js";
+import { renderDataManagement } from "./views/data-management.js";
 import { renderDiagnosticDetail } from "./views/diagnostic-detail.js";
 import { renderDiagnosticInfo } from "./views/diagnostic-info.js";
 import { renderDiagnosticReport } from "./views/diagnostic-report.js";
 import { renderDiagnostics } from "./views/diagnostics.js";
 import { renderHome } from "./views/home.js";
+import { renderConflicts } from "./views/conflicts.js";
 import { renderNotFound } from "./views/not-found.js";
+import { renderNotifications } from "./views/notifications.js";
 import { renderQuickPaste, renderQuickPasteConfirm } from "./views/quick-paste.js";
 import { renderSafeMode } from "./views/safe-mode.js";
 import { renderSchoolCalendar } from "./views/school-calendar.js";
-import { renderSettings } from "./views/settings.js";
+import { renderSchoolCalendarExport } from "./views/school-calendar-export.js";
+import { renderHiddenSchoolEvents } from "./views/school-calendar-hidden.js";
+import { renderSettingsHome } from "./views/settings-home.js";
+import {
+  renderAboutSettings,
+  renderDisplaySettings,
+  renderNotificationSettings,
+  renderPersonalizationSettings,
+  renderSchoolCalendarSettings,
+  renderSystemSettings,
+} from "./views/settings-sections.js";
+import { renderTrash } from "./views/trash.js";
 
 const app = qs("#app");
 let renderedRouteName = currentRoute().name;
@@ -69,6 +89,17 @@ function routeLocation(route) {
     "diagnostics-report": "問題中心 → 回報其他問題",
     "safe-mode": "安全模式",
     "school-calendar": "校務行事曆",
+    notifications: "通知中心",
+    "settings-account": "設定 → 帳號與同步",
+    "settings-conflicts": "設定 → 同步衝突",
+    "settings-personalization": "設定 → 個人化",
+    "settings-display": "設定 → 顯示與作業",
+    "settings-notifications": "設定 → 通知與提醒",
+    "settings-school-calendar": "設定 → 校務行事曆",
+    "settings-data": "設定 → 資料與備份",
+    "settings-trash": "設定 → 垃圾桶",
+    "settings-system": "設定 → 系統與診斷",
+    "settings-about": "設定 → 關於 Flowday",
     "not-found": "未知頁面",
   };
   return labels[route.name] ?? "目前頁面";
@@ -100,7 +131,7 @@ function renderRouteFailure(route, error) {
   app.append(section);
 }
 
-function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
+async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   prepareAssignmentListForRoute(renderedRouteName, route.name);
   renderedRouteName = route.name;
   setNavigationGuard(null);
@@ -120,12 +151,25 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "diagnostics-report": () => renderDiagnosticReport(app),
     "safe-mode": () => renderSafeMode(app),
     "school-calendar": () => renderSchoolCalendar(app),
-    settings: () => renderSettings(app),
+    "school-calendar-hidden": () => renderHiddenSchoolEvents(app),
+    "school-calendar-export": () => renderSchoolCalendarExport(app),
+    notifications: () => renderNotifications(app),
+    settings: () => renderSettingsHome(app),
+    "settings-account": () => renderAccountSync(app),
+    "settings-conflicts": () => renderConflicts(app),
+    "settings-personalization": () => renderPersonalizationSettings(app),
+    "settings-display": () => renderDisplaySettings(app),
+    "settings-notifications": () => renderNotificationSettings(app),
+    "settings-school-calendar": () => renderSchoolCalendarSettings(app),
+    "settings-data": () => renderDataManagement(app),
+    "settings-trash": () => renderTrash(app),
+    "settings-system": () => renderSystemSettings(app),
+    "settings-about": () => renderAboutSettings(app),
     "not-found": () => renderNotFound(app),
   };
 
   try {
-    (renderers[route.name] ?? renderers["not-found"])();
+    await (renderers[route.name] ?? renderers["not-found"])();
     if (route.name !== "safe-mode") resetCriticalFailures();
   } catch (error) {
     markStartupFailure(route.hash, error);
@@ -143,7 +187,14 @@ function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   }
   document.body.classList.toggle(
     "is-fullscreen-route",
-    ["assignment-edit", "quick-paste", "quick-paste-confirm", "diagnostics-report", "safe-mode"].includes(route.name),
+    [
+      "assignment-edit",
+      "quick-paste",
+      "quick-paste-confirm",
+      "diagnostics-report",
+      "safe-mode",
+      "notifications",
+    ].includes(route.name) || route.name.startsWith("settings-") || route.name.startsWith("school-calendar-"),
   );
   hydrateIcons(app);
   updateNavigation(route.name);
@@ -162,9 +213,11 @@ function updateNavigation(routeName) {
         "diagnostic-info",
         "diagnostics-report",
         "school-calendar",
+        "notifications",
       ].includes(routeName));
-    item.classList.toggle("is-active", active);
-    if (active) item.setAttribute("aria-current", "page");
+    const settingsChild = item.dataset.route === "settings" && routeName.startsWith("settings-");
+    item.classList.toggle("is-active", active || settingsChild);
+    if (active || settingsChild) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
 }
@@ -206,14 +259,19 @@ const startup = beginStartupRecovery({
   route: window.location.hash || "#/",
   routeKnown: isKnownRoute(window.location.hash || "#/"),
 });
-initRouter(renderRoute);
+let initialRender = Promise.resolve();
+initRouter((payload) => {
+  initialRender = renderRoute(payload);
+  return initialRender;
+});
 if (startup.safeMode || safeModeState().active) {
   navigate("/safe-mode", { replace: true, bypassGuard: true });
 } else if (!startup.routeKnown) {
   navigate("/", { replace: true, bypassGuard: true });
 } else {
-  renderRoute({ route: currentRoute(), scrollY: 0 });
+  initialRender = renderRoute({ route: currentRoute(), scrollY: 0 });
 }
+await initialRender;
 markStartupReady(currentRoute().hash);
 window.addEventListener("pagehide", () => markCleanShutdown(currentRoute().hash));
 
@@ -228,6 +286,8 @@ initializeSchoolCalendar().then((ready) => {
   if (!ready) return;
   schoolCalendarReminderCleanup?.();
   schoolCalendarReminderCleanup = startSchoolCalendarReminderChecks({
+    shouldDeliver: (reference) =>
+      !isWithinQuietHours(reference, notificationRules("school").quietHours),
     onReminders: (reminders) => {
       const first = reminders[0]?.event;
       const message = reminders.length === 1
@@ -253,19 +313,27 @@ initializeSchoolCalendar().then((ready) => {
   });
 });
 
-if ("serviceWorker" in navigator && window.isSecureContext) {
-  window.addEventListener("load", () => {
-    const workerUrl = `./service-worker.js?v=${encodeURIComponent(APP_METADATA.serviceWorkerCache)}`;
-    navigator.serviceWorker.register(workerUrl, { updateViaCache: "none" }).catch((error) => {
-      reportIssue({
-        type: "service-worker-failed",
-        error,
-        technicalSummary: error?.message,
-      });
+const syncRuntime = flowdayRuntime();
+const refreshForegroundState = () => {
+  syncRuntime?.sync?.sync?.("foreground");
+  checkAssignmentNotifications().catch((error) => {
+    reportIssue({
+      type: "notification-check-failed",
+      location: "Flowday 回到前景",
+      blockedAction: "檢查作業提醒",
+      reason: "作業提醒暫時無法更新",
+      recommendation: "作業資料仍安全保留；稍後回到 App 時會再次檢查。",
+      error,
     });
   });
-} else if (location.protocol === "http:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-  window.addEventListener("load", () => {
-    showToast("加入主畫面完整測試需要 HTTPS。");
-  });
-}
+};
+window.addEventListener("online", () => syncRuntime?.sync?.sync?.("online"));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshForegroundState();
+});
+const syncFallbackTimer = window.setInterval(
+  () => document.visibilityState === "visible" && syncRuntime?.sync?.sync?.("interval"),
+  5 * 60 * 1000,
+);
+window.addEventListener("pagehide", () => window.clearInterval(syncFallbackTimer), { once: true });
+refreshForegroundState();

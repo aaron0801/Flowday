@@ -5,6 +5,7 @@ import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import { runOperation } from "../diagnostics/operations.js";
 import {
   setCourseViewMode,
   toggleCoursePin,
@@ -154,7 +155,15 @@ function bindCourseCards(root) {
       event.stopPropagation();
       const results = button.closest("[data-course-results]");
       const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
-      await toggleCoursePin(button.dataset.pinCourse);
+      const operation = await runOperation({
+        key: `course:pin:${button.dataset.pinCourse}`,
+        label: "更新置頂課程",
+        location: "課程",
+        blockedAction: "更新課程置頂狀態",
+        recommendation: "原本排序仍保留；請稍後再試。",
+        execute: () => toggleCoursePin(button.dataset.pinCourse),
+      });
+      if (!operation.ok) return;
       updateCourseResults(results);
       restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
     });
@@ -203,7 +212,15 @@ async function toggleCourseViewMode(root) {
   const results = qs("[data-course-results]", root);
   const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
   const next = getState().preferences.courseViewMode === "compact" ? "detailed" : "compact";
-  await setCourseViewMode(next);
+  const operation = await runOperation({
+    key: "preferences:course-view",
+    label: "切換課程顯示",
+    location: "課程",
+    blockedAction: "切換課程顯示模式",
+    recommendation: "目前顯示與排序不變；請稍後再試。",
+    execute: () => setCourseViewMode(next),
+  });
+  if (!operation.ok) return;
   updateCourseResults(root);
   updateCourseViewModeButton(root);
   restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
@@ -234,7 +251,15 @@ function openCourseSort(root) {
   });
   sheet.querySelectorAll("[data-course-sort]").forEach((button) => {
     button.addEventListener("click", async () => {
-      await updatePreferences({ courseSort: button.dataset.courseSort });
+      const operation = await runOperation({
+        key: "preferences:course-sort",
+        label: "變更課程排序",
+        location: "課程",
+        blockedAction: "儲存課程排序",
+        recommendation: "原本排序仍保留；請稍後再試。",
+        execute: () => updatePreferences({ courseSort: button.dataset.courseSort }),
+      });
+      if (!operation.ok) return;
       closeSheet(() => renderCourses(root));
     });
   });

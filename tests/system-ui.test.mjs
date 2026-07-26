@@ -18,13 +18,13 @@ test("主要 route、診斷資訊與安全模式使用同一份 route 定義", (
 
 test("版本 metadata 與 Service Worker cache 名稱一致", async () => {
   const worker = await readFile(new URL("service-worker.js", root), "utf8");
-  assert.equal(APP_METADATA.appVersion, "0.2.1");
-  assert.equal(APP_METADATA.buildId, "20260725-002");
-  assert.equal(APP_METADATA.gitCommit, "39485b5");
-  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-shell-v17");
+  assert.equal(APP_METADATA.appVersion, "0.3.0");
+  assert.equal(APP_METADATA.buildId, "20260727-001");
+  assert.equal(APP_METADATA.gitCommit, "development");
+  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-local-shell-v18");
   assert.equal(APP_METADATA.schoolCalendarSchemaVersion, 1);
   assert.equal(APP_METADATA.schoolCalendarDataVersion, "stust-115-v1");
-  assert.match(APP_METADATA.gitCommit, /^[0-9a-f]{7,40}$/);
+  assert.match(APP_METADATA.gitCommit, /^(development|[0-9a-f]{7,40})$/);
   assert.equal(worker.includes(APP_METADATA.serviceWorkerCache), true);
 });
 
@@ -37,12 +37,31 @@ test("設定頁的關於資訊使用集中式 metadata", async () => {
 });
 
 test("版本化 metadata 與 Service Worker 註冊避免沿用舊 PWA 快取", async () => {
-  const app = await readFile(new URL("js/app.js", root), "utf8");
+  const registration = await readFile(
+    new URL("js/pwa/service-worker-registration.js", root),
+    "utf8",
+  );
+  const bootstrap = await readFile(new URL("js/bootstrap.js", root), "utf8");
   const worker = await readFile(new URL("service-worker.js", root), "utf8");
-  assert.match(app, /metadata\.js\?v=17/);
-  assert.match(app, /service-worker\.js\?v=/);
-  assert.match(app, /updateViaCache:\s*"none"/);
-  assert.match(worker, /\.\/js\/metadata\.js\?v=17/);
+  const metadataConsumers = await Promise.all([
+    "js/views/settings.js",
+    "js/views/settings-home.js",
+    "js/views/settings-sections.js",
+    "js/diagnostics/diagnostics.js",
+    "js/diagnostics/health-check.js",
+    "js/diagnostics/report.js",
+  ].map((path) => readFile(new URL(path, root), "utf8")));
+  metadataConsumers.forEach((source) => assert.match(source, /metadata\.js\?v=18/));
+  assert.match(
+    registration,
+    /serviceWorkerPath}\?v=\$\{encodeURIComponent\(RUNTIME_CONFIG\.cacheName\)\}/,
+  );
+  assert.match(registration, /updateViaCache:\s*"none"/);
+  assert.match(registration, /未同步|outbox/);
+  assert.match(registration, /未儲存|hasUnsavedGuard/);
+  assert.match(registration, /衝突|conflicts/);
+  assert.match(bootstrap, /initializeServiceWorkerRegistration\(\)/);
+  assert.match(worker, /\.\/js\/metadata\.js\?v=18/);
 });
 
 test("Service Worker App Shell 包含恢復與診斷核心", async () => {
@@ -108,5 +127,5 @@ test("不存在的作業與課程使用共用可恢復空狀態", async () => {
 test("Parser 核心版本維持獨立 metadata", async () => {
   const parserVersion = await readFile(new URL("js/parser/parser-version.js", root), "utf8");
   assert.match(parserVersion, /PARSER_VERSION/);
-  assert.equal(APP_METADATA.parserVersion, "1.3.0");
+  assert.equal(APP_METADATA.parserVersion, "2.0.0");
 });

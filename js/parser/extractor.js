@@ -8,6 +8,7 @@ import {
 } from "./dictionaries.js";
 import { makeEntity, normalizeTaskValue, normalizeValue } from "./entity-normalizer.js";
 import { expandEnumerations } from "./enumeration.js";
+import { isNegatedInstruction } from "./intent-parser.js";
 
 function includesAny(value, markers) {
   return markers.some((marker) => value.includes(marker));
@@ -105,6 +106,7 @@ function extractTasks(text, segments) {
 
 function deliveryPhrases(segment) {
   const text = segment.normalizedValue;
+  if (isNegatedInstruction(text)) return [];
   const markerPattern = new RegExp(`(?:${DELIVERY_MARKERS.join("|")})\\s*([^。；;\\n]+)`, "g");
   const values = [];
   for (const match of text.matchAll(markerPattern)) {

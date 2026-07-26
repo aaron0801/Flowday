@@ -9,7 +9,7 @@ import {
   statusClass,
   statusLabel,
 } from "../components/ui.js";
-import { guardEntity } from "../diagnostics/operations.js";
+import { guardEntity, runOperation } from "../diagnostics/operations.js";
 import {
   addToToday,
   completeAssignment,
@@ -41,6 +41,18 @@ function scheduleLabel(task, assignment) {
   if (isToday(task.scheduledDate)) return "已安排在今天";
   if (isTomorrow(task.scheduledDate)) return "已安排在明天";
   return "製作步驟";
+}
+
+function assignmentOperation(assignment, key, label, blockedAction, execute) {
+  return runOperation({
+    key,
+    label,
+    location: `作業 → ${assignment.title}`,
+    blockedAction,
+    reason: "作業變更目前無法安全寫入本機資料庫",
+    recommendation: "原本資料仍保留；請稍後再試。",
+    execute,
+  });
 }
 
 function taskRowsMarkup(tasks, assignment) {
@@ -275,17 +287,37 @@ export function renderAssignmentDetail(root, assignmentId) {
 
 function bindDetail(root, assignment, nextStep) {
   const rerender = () => renderAssignmentDetail(root, assignment.id);
+  const operate = (key, label, blockedAction, execute) => runOperation({
+    key,
+    label,
+    location: `作業 → ${assignment.title}`,
+    blockedAction,
+    reason: "作業變更目前無法安全寫入本機資料庫",
+    recommendation: "原本資料仍保留；請稍後再試。",
+    execute,
+  });
   qs("[data-action='assignment-menu']", root).addEventListener("click", () =>
     openAssignmentMenu(assignment.id),
   );
   qs("[data-action='complete-next']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
-    await toggleSubtask(assignment.id, nextStep.id, true);
+    const result = await operate(
+      `task:complete:${assignment.id}:${nextStep.id}`,
+      "完成下一步",
+      `完成「${nextStep.title}」`,
+      () => toggleSubtask(assignment.id, nextStep.id, true),
+    );
+    if (!result.ok) return;
     rerender();
     showToast("下一步已完成", {
       actionLabel: "復原",
       onAction: async () => {
-        await toggleSubtask(assignment.id, nextStep.id, false);
+        await operate(
+          `task:undo:${assignment.id}:${nextStep.id}`,
+          "復原下一步",
+          `復原「${nextStep.title}」`,
+          () => toggleSubtask(assignment.id, nextStep.id, false),
+        );
         rerender();
       },
     });
@@ -296,13 +328,28 @@ function bindDetail(root, assignment, nextStep) {
   );
   qs("[data-action='add-next-today']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
-    await addToToday(assignment.id, nextStep.id);
+    const result = await operate(
+      `task:today:${assignment.id}:${nextStep.id}`,
+      "加入今天",
+      `將「${nextStep.title}」加入今天`,
+      () => addToToday(assignment.id, nextStep.id),
+    );
+    if (!result.ok) return;
     rerender();
     showToast("已加入今天");
   });
   root.querySelectorAll("[data-check-type='subtask']").forEach((input) => {
     input.addEventListener("change", async () => {
-      await toggleSubtask(assignment.id, input.dataset.itemId, input.checked);
+      const result = await operate(
+        `task:toggle:${assignment.id}:${input.dataset.itemId}`,
+        input.checked ? "完成子任務" : "恢復子任務",
+        input.checked ? "完成子任務" : "恢復子任務",
+        () => toggleSubtask(assignment.id, input.dataset.itemId, input.checked),
+      );
+      if (!result.ok) {
+        input.checked = !input.checked;
+        return;
+      }
       rerender();
       showToast(input.checked ? "子任務已完成" : "子任務已恢復");
       if (input.checked) offerAssignmentCompletion(assignment.id, root);
@@ -310,7 +357,16 @@ function bindDetail(root, assignment, nextStep) {
   });
   root.querySelectorAll("[data-check-type='delivery']").forEach((input) => {
     input.addEventListener("change", async () => {
-      await toggleDelivery(assignment.id, input.dataset.itemId, input.checked);
+      const result = await operate(
+        `delivery:toggle:${assignment.id}:${input.dataset.itemId}`,
+        input.checked ? "完成交付項目" : "恢復交付項目",
+        input.checked ? "標記交付項目已準備" : "恢復交付項目",
+        () => toggleDelivery(assignment.id, input.dataset.itemId, input.checked),
+      );
+      if (!result.ok) {
+        input.checked = !input.checked;
+        return;
+      }
       rerender();
       showToast(input.checked ? "交付項目已備妥" : "交付項目已恢復");
       if (input.checked) offerAssignmentCompletion(assignment.id, root);
@@ -355,12 +411,25 @@ function openAssignmentMenu(assignmentId) {
             message: "作業會移到已完成作業；製作步驟與交付項目會保留。",
             confirmLabel: "標記完成",
             onConfirm: async () => {
-              await completeAssignment(assignmentId);
+              const result = await assignmentOperation(
+                assignment,
+                `assignment:complete:${assignmentId}`,
+                "標記作業完成",
+                "將整份作業標記完成",
+                () => completeAssignment(assignmentId),
+              );
+              if (!result.ok) return;
               renderAssignmentDetail(qs("#app"), assignmentId);
               showToast("作業已移到已完成作業", {
                 actionLabel: "復原",
                 onAction: async () => {
-                  await reopenAssignment(assignmentId);
+                  await assignmentOperation(
+                    assignment,
+                    `assignment:reopen:${assignmentId}`,
+                    "重新開啟作業",
+                    "復原完成狀態",
+                    () => reopenAssignment(assignmentId),
+                  );
                   renderAssignmentDetail(qs("#app"), assignmentId);
                 },
               });
@@ -369,7 +438,14 @@ function openAssignmentMenu(assignmentId) {
         });
       } else if (action === "reopen") {
         closeSheet(async () => {
-          await reopenAssignment(assignmentId);
+          const result = await assignmentOperation(
+            assignment,
+            `assignment:reopen:${assignmentId}`,
+            "重新開啟作業",
+            "重新開啟作業",
+            () => reopenAssignment(assignmentId),
+          );
+          if (!result.ok) return;
           renderAssignmentDetail(qs("#app"), assignmentId);
           showToast("作業已重新開啟");
         });
@@ -389,12 +465,25 @@ function offerAssignmentCompletion(assignmentId, root) {
     confirmLabel: "標記完成",
     cancelLabel: "稍後再說",
     onConfirm: async () => {
-      await completeAssignment(assignmentId);
+      const result = await assignmentOperation(
+        assignment,
+        `assignment:complete:${assignmentId}`,
+        "標記作業完成",
+        "將整份作業標記完成",
+        () => completeAssignment(assignmentId),
+      );
+      if (!result.ok) return;
       renderAssignmentDetail(root, assignmentId);
       showToast("作業已移到已完成作業", {
         actionLabel: "復原",
         onAction: async () => {
-          await reopenAssignment(assignmentId);
+          await assignmentOperation(
+            assignment,
+            `assignment:reopen:${assignmentId}`,
+            "重新開啟作業",
+            "復原完成狀態",
+            () => reopenAssignment(assignmentId),
+          );
           renderAssignmentDetail(root, assignmentId);
         },
       });
@@ -409,9 +498,17 @@ function confirmDeleteAssignment(assignment) {
     confirmLabel: "刪除作業",
     danger: true,
     onConfirm: async () => {
-      await deleteAssignment(assignment.id);
-      navigate("/assignments", { replace: true });
-      showToast("作業已刪除");
+      const result = await assignmentOperation(
+        assignment,
+        `assignment:delete:${assignment.id}`,
+        "刪除作業",
+        "將作業移到垃圾桶",
+        () => deleteAssignment(assignment.id),
+      );
+      if (result.ok) {
+        navigate("/assignments", { replace: true });
+        showToast("作業已移到垃圾桶");
+      }
     },
   });
 }
@@ -438,9 +535,17 @@ function openDeliveryActions(assignmentId, deliveryId, onChanged) {
         confirmLabel: "刪除",
         danger: true,
         onConfirm: async () => {
-          await removeDeliverable(assignmentId, deliveryId);
-          onChanged();
-          showToast("交付項目已刪除");
+          const result = await assignmentOperation(
+            assignment,
+            `delivery:delete:${assignmentId}:${deliveryId}`,
+            "刪除交付項目",
+            `刪除「${delivery.title}」`,
+            () => removeDeliverable(assignmentId, deliveryId),
+          );
+          if (result.ok) {
+            onChanged();
+            showToast("交付項目已刪除");
+          }
         },
       });
     });
@@ -464,7 +569,14 @@ function openNextStepSheet(assignmentId, onChanged) {
   });
   sheet.querySelectorAll("[data-next-step]").forEach((button) => {
     button.addEventListener("click", async () => {
-      await setNextTask(assignmentId, button.dataset.nextStep);
+      const result = await assignmentOperation(
+        assignment,
+        `task:next:${assignmentId}:${button.dataset.nextStep}`,
+        "更新下一步",
+        "設定下一步",
+        () => setNextTask(assignmentId, button.dataset.nextStep),
+      );
+      if (!result.ok) return;
       closeSheet(() => {
         onChanged();
         showToast("已更新下一步");

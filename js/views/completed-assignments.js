@@ -1,6 +1,7 @@
 import { showToast } from "../components/feedback.js";
 import { backHeader, courseStyle } from "../components/ui.js";
 import { deleteAssignment, reopenAssignment } from "../data/durable-actions.js";
+import { runOperation } from "../diagnostics/operations.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { getCourse, selectCompletedAssignments } from "../state.js";
@@ -71,9 +72,18 @@ function bindCompleted(root) {
         message: "已完成的製作步驟與交付項目會保留，狀態將依目前內容重新判定。",
         confirmLabel: "重新開啟",
         onConfirm: async () => {
-          await reopenAssignment(assignmentId);
-          renderCompletedAssignments(root);
-          showToast("作業已移回進行中列表");
+          const result = await runOperation({
+            key: `assignment:reopen:${assignmentId}`,
+            label: "重新開啟作業",
+            location: "作業 → 已完成作業",
+            blockedAction: "重新開啟作業",
+            recommendation: "作業仍保留在已完成列表；請稍後再試。",
+            execute: () => reopenAssignment(assignmentId),
+          });
+          if (result.ok) {
+            renderCompletedAssignments(root);
+            showToast("作業已移回進行中列表");
+          }
         },
       });
     });
@@ -84,9 +94,18 @@ function bindCompleted(root) {
         confirmLabel: "移到垃圾桶",
         danger: true,
         onConfirm: async () => {
-          await deleteAssignment(assignmentId);
-          renderCompletedAssignments(root);
-          showToast("作業已移到垃圾桶");
+          const result = await runOperation({
+            key: `assignment:delete:${assignmentId}`,
+            label: "刪除已完成作業",
+            location: "作業 → 已完成作業",
+            blockedAction: "將作業移到垃圾桶",
+            recommendation: "作業仍保留在已完成列表；請稍後再試。",
+            execute: () => deleteAssignment(assignmentId),
+          });
+          if (result.ok) {
+            renderCompletedAssignments(root);
+            showToast("作業已移到垃圾桶");
+          }
         },
       });
     });
