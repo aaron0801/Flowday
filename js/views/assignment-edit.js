@@ -6,14 +6,15 @@ import {
   reportFormValidation,
   validateAssignmentValues,
 } from "../diagnostics/validation.js";
+import { deleteAssignment, updateAssignment } from "../data/durable-actions.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { openConfirm } from "../modals/sheet.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
-import { deleteAssignment, getAssignment, getCourse, getState, updateAssignment } from "../state.js";
+import { getAssignment, getCourse, getState } from "../state.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 
 function splitDueAt(value) {
-  const [date = "", time = "23:59"] = String(value ?? "").split("T");
+  const [date = "", time = ""] = String(value ?? "").split("T");
   return { date, time };
 }
 
@@ -149,14 +150,14 @@ export function renderAssignmentEdit(root, assignmentId) {
               <div class="date-settings card">
                 <label class="date-setting-row field" data-field="dueDate" for="edit-assignment-date">
                   <span>截止日期</span>
-                  <input id="edit-assignment-date" type="date" name="dueDate" value="${due.date}" aria-label="截止日期" required />
+                  <input id="edit-assignment-date" type="date" name="dueDate" value="${due.date}" aria-label="截止日期，可不設定" />
                   <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
                   <span class="field-error" data-error="dueDate"></span>
                   <span class="date-setting-chevron" aria-hidden="true">›</span>
                 </label>
                 <label class="date-setting-row field" for="edit-assignment-time">
                   <span>截止時間</span>
-                  <input id="edit-assignment-time" type="time" name="dueTime" value="${due.time}" aria-label="截止時間" />
+                  <input id="edit-assignment-time" type="time" name="dueTime" value="${due.time}" aria-label="截止時間，可不設定" ${due.date ? "" : raw("disabled")} />
                   <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
                   <span class="date-setting-chevron" aria-hidden="true">›</span>
                 </label>
@@ -281,6 +282,15 @@ export function renderAssignmentEdit(root, assignmentId) {
 
   const form = qs("#assignment-edit-form", root);
   bindDateSettingRows(form);
+  const dueDateInput = qs("[name='dueDate']", form);
+  const dueTimeInput = qs("[name='dueTime']", form);
+  dueDateInput.addEventListener("change", () => {
+    dueTimeInput.disabled = !dueDateInput.value;
+    if (!dueDateInput.value) {
+      dueTimeInput.value = "";
+      dueTimeInput.dispatchEvent(new Event("input", { bubbles: false }));
+    }
+  });
   const saveButton = qs("[data-editor-save]", root);
   const cleanup = () => {
     setNavigationGuard(null);
@@ -369,17 +379,17 @@ export function renderAssignmentEdit(root, assignmentId) {
       message: "這份作業、子任務與交付清單會從目前原型工作階段移除。",
       confirmLabel: "刪除作業",
       danger: true,
-      onConfirm: () => {
+      onConfirm: async () => {
         dirty = false;
         cleanup();
-        deleteAssignment(assignment.id);
+        await deleteAssignment(assignment.id);
         navigate("/assignments", { replace: true, bypassGuard: true });
         showToast("作業已刪除");
       },
     });
   });
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (submitting) return;
     qsa("[data-error]", form).forEach((element) => {
@@ -423,18 +433,23 @@ export function renderAssignmentEdit(root, assignmentId) {
           url: values.resourceUrl.trim(),
         }]
       : [];
-    const success = updateAssignment(assignment.id, {
-      ...values,
-      title: values.title.trim(),
-      dueTime: values.dueTime || "23:59",
-      description: values.description.trim(),
-      notes: values.notes.trim(),
-      subtasks: collectItems(form, "subtasks", assignment.subtasks),
-      deliverables: collectItems(form, "deliverables", assignment.deliverables),
-      teacherRequirements: collectItems(form, "requirements"),
-      gradingCriteria: collectItems(form, "criteria"),
-      resources,
-    });
+    let success = false;
+    try {
+      success = await updateAssignment(assignment.id, {
+        ...values,
+        title: values.title.trim(),
+        dueTime: values.dueTime,
+        description: values.description.trim(),
+        notes: values.notes.trim(),
+        subtasks: collectItems(form, "subtasks", assignment.subtasks),
+        deliverables: collectItems(form, "deliverables", assignment.deliverables),
+        teacherRequirements: collectItems(form, "requirements"),
+        gradingCriteria: collectItems(form, "criteria"),
+        resources,
+      });
+    } catch {
+      success = false;
+    }
 
     if (!success) {
       submitting = false;

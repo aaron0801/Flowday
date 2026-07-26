@@ -10,6 +10,11 @@ import {
 import { openAddMenu } from "../modals/add-menu.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import {
+  completeAssignment,
+  reopenAssignment,
+  toggleSubtask,
+} from "../data/durable-actions.js";
 import { CATEGORY_LABELS, IMPORTANCE_LABELS } from "../school-calendar/constants.js";
 import {
   schoolEventDateLabel,
@@ -20,14 +25,11 @@ import {
   setSchoolCalendarUi,
 } from "../school-calendar/store.js";
 import {
-  completeAssignment,
   getAssignment,
   getCourse,
   getState,
-  reopenAssignment,
   selectFocusAssignment,
   selectTasksForDate,
-  toggleSubtask,
   updateUi,
 } from "../state.js";
 import {
@@ -317,14 +319,14 @@ function bindHome(root) {
   });
 
   root.querySelectorAll("[data-check-type='today']").forEach((input) => {
-    input.addEventListener("change", () => {
+    input.addEventListener("change", async () => {
       const wasDone = !input.checked;
-      toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
+      await toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, input.checked);
       renderHome(root);
       showToast(input.checked ? "已完成今日任務" : "已恢復今日任務", {
         actionLabel: "復原",
-        onAction: () => {
-          toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
+        onAction: async () => {
+          await toggleSubtask(input.dataset.assignmentId, input.dataset.itemId, wasDone);
           renderHome(root);
         },
       });
@@ -341,13 +343,13 @@ function offerCompletionFromHome(assignmentId, root) {
     message: `要將「${assignment.title}」標記為已完成嗎？`,
     confirmLabel: "標記完成",
     cancelLabel: "稍後再說",
-    onConfirm: () => {
-      completeAssignment(assignmentId);
+    onConfirm: async () => {
+      await completeAssignment(assignmentId);
       renderHome(root);
       showToast("作業已移到已完成作業", {
         actionLabel: "復原",
-        onAction: () => {
-          reopenAssignment(assignmentId);
+        onAction: async () => {
+          await reopenAssignment(assignmentId);
           renderHome(root);
         },
       });

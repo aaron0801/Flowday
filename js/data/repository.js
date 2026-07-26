@@ -75,6 +75,31 @@ export class FlowdayRepository {
     });
   }
 
+  async mutateBatch(mutations = []) {
+    if (!this.ready) throw new Error("Flowday repository is not initialized");
+    const persisted = await this.local.writeMutationBatch(
+      mutations.map((mutation) => ({
+        ...mutation,
+        entity: {
+          ...mutation.entity,
+          user_id: this.accountId,
+        },
+      })),
+    );
+    persisted.forEach((entity, index) => {
+      this.cache.get(mutations[index].entityType).set(entity.id, entity);
+    });
+    this.notify("batch", {
+      mutations: mutations.map((mutation, index) => ({
+        entityType: mutation.entityType,
+        entity: persisted[index],
+        operation: mutation.operation || "upsert",
+      })),
+    });
+    this.syncEngine?.schedule?.("local-batch");
+    return persisted.map((entity) => structuredClone(entity));
+  }
+
   async restore(entityType, entityId) {
     const persisted = await this.local.restoreEntity(entityType, entityId);
     if (!persisted) return null;

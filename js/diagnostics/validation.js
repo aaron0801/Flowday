@@ -43,10 +43,10 @@ export function validateAssignmentValues(values = {}, {
   if (!courseId) errors.courseId = courses.length ? "請選擇課程" : "請先建立一門課程";
   else if (!courses.some((course) => course.id === courseId)) errors.courseId = "選擇的課程已不存在";
 
-  if (!dueDate) errors.dueDate = "請選擇截止日期";
-  else if (!validDate(dueDate)) errors.dueDate = "截止日期格式無效";
-  else if (dueDate < today) errors.dueDate = "截止日期早於目前日期";
+  if (dueDate && !validDate(dueDate)) errors.dueDate = "截止日期格式無效";
+  else if (dueDate && dueDate < today) errors.dueDate = "截止日期早於目前日期";
   if (!validTime(dueTime)) errors.dueTime = "截止時間格式無效";
+  else if (dueTime && !dueDate) errors.dueTime = "請先選擇截止日期";
   if (description.length > FORM_LIMITS.description) {
     errors.description = `說明不可超過 ${FORM_LIMITS.description} 個字`;
   }

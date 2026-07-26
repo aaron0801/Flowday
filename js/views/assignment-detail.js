@@ -10,21 +10,20 @@ import {
   statusLabel,
 } from "../components/ui.js";
 import { guardEntity } from "../diagnostics/operations.js";
-import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
-import { openTaskActions } from "../modals/task-actions.js";
-import { navigate } from "../router.js";
 import {
   addToToday,
   completeAssignment,
   deleteAssignment,
-  getAssignment,
-  getCourse,
-  reopenAssignment,
   removeDeliverable,
+  reopenAssignment,
   setNextTask,
   toggleDelivery,
   toggleSubtask,
-} from "../state.js";
+} from "../data/durable-actions.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
+import { openTaskActions } from "../modals/task-actions.js";
+import { navigate } from "../router.js";
+import { getAssignment, getCourse } from "../state.js";
 import { formatDateTime, isToday, isTomorrow, remainingLabel } from "../utils/date.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 
@@ -279,14 +278,14 @@ function bindDetail(root, assignment, nextStep) {
   qs("[data-action='assignment-menu']", root).addEventListener("click", () =>
     openAssignmentMenu(assignment.id),
   );
-  qs("[data-action='complete-next']", root)?.addEventListener("click", () => {
+  qs("[data-action='complete-next']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
-    toggleSubtask(assignment.id, nextStep.id, true);
+    await toggleSubtask(assignment.id, nextStep.id, true);
     rerender();
     showToast("下一步已完成", {
       actionLabel: "復原",
-      onAction: () => {
-        toggleSubtask(assignment.id, nextStep.id, false);
+      onAction: async () => {
+        await toggleSubtask(assignment.id, nextStep.id, false);
         rerender();
       },
     });
@@ -295,23 +294,23 @@ function bindDetail(root, assignment, nextStep) {
   qs("[data-action='change-next']", root)?.addEventListener("click", () =>
     openNextStepSheet(assignment.id, rerender),
   );
-  qs("[data-action='add-next-today']", root)?.addEventListener("click", () => {
+  qs("[data-action='add-next-today']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
-    addToToday(assignment.id, nextStep.id);
+    await addToToday(assignment.id, nextStep.id);
     rerender();
     showToast("已加入今天");
   });
   root.querySelectorAll("[data-check-type='subtask']").forEach((input) => {
-    input.addEventListener("change", () => {
-      toggleSubtask(assignment.id, input.dataset.itemId, input.checked);
+    input.addEventListener("change", async () => {
+      await toggleSubtask(assignment.id, input.dataset.itemId, input.checked);
       rerender();
       showToast(input.checked ? "子任務已完成" : "子任務已恢復");
       if (input.checked) offerAssignmentCompletion(assignment.id, root);
     });
   });
   root.querySelectorAll("[data-check-type='delivery']").forEach((input) => {
-    input.addEventListener("change", () => {
-      toggleDelivery(assignment.id, input.dataset.itemId, input.checked);
+    input.addEventListener("change", async () => {
+      await toggleDelivery(assignment.id, input.dataset.itemId, input.checked);
       rerender();
       showToast(input.checked ? "交付項目已備妥" : "交付項目已恢復");
       if (input.checked) offerAssignmentCompletion(assignment.id, root);
@@ -355,13 +354,13 @@ function openAssignmentMenu(assignmentId) {
             title: `將「${assignment.title}」標記完成？`,
             message: "作業會移到已完成作業；製作步驟與交付項目會保留。",
             confirmLabel: "標記完成",
-            onConfirm: () => {
-              completeAssignment(assignmentId);
+            onConfirm: async () => {
+              await completeAssignment(assignmentId);
               renderAssignmentDetail(qs("#app"), assignmentId);
               showToast("作業已移到已完成作業", {
                 actionLabel: "復原",
-                onAction: () => {
-                  reopenAssignment(assignmentId);
+                onAction: async () => {
+                  await reopenAssignment(assignmentId);
                   renderAssignmentDetail(qs("#app"), assignmentId);
                 },
               });
@@ -369,8 +368,8 @@ function openAssignmentMenu(assignmentId) {
           });
         });
       } else if (action === "reopen") {
-        closeSheet(() => {
-          reopenAssignment(assignmentId);
+        closeSheet(async () => {
+          await reopenAssignment(assignmentId);
           renderAssignmentDetail(qs("#app"), assignmentId);
           showToast("作業已重新開啟");
         });
@@ -389,13 +388,13 @@ function offerAssignmentCompletion(assignmentId, root) {
     message: `要將「${assignment.title}」標記為已完成嗎？`,
     confirmLabel: "標記完成",
     cancelLabel: "稍後再說",
-    onConfirm: () => {
-      completeAssignment(assignmentId);
+    onConfirm: async () => {
+      await completeAssignment(assignmentId);
       renderAssignmentDetail(root, assignmentId);
       showToast("作業已移到已完成作業", {
         actionLabel: "復原",
-        onAction: () => {
-          reopenAssignment(assignmentId);
+        onAction: async () => {
+          await reopenAssignment(assignmentId);
           renderAssignmentDetail(root, assignmentId);
         },
       });
@@ -409,8 +408,8 @@ function confirmDeleteAssignment(assignment) {
     message: "這份作業的子任務與交付項目也會一併刪除。",
     confirmLabel: "刪除作業",
     danger: true,
-    onConfirm: () => {
-      deleteAssignment(assignment.id);
+    onConfirm: async () => {
+      await deleteAssignment(assignment.id);
       navigate("/assignments", { replace: true });
       showToast("作業已刪除");
     },
@@ -438,8 +437,8 @@ function openDeliveryActions(assignmentId, deliveryId, onChanged) {
         message: "只會刪除這個交付項目。",
         confirmLabel: "刪除",
         danger: true,
-        onConfirm: () => {
-          removeDeliverable(assignmentId, deliveryId);
+        onConfirm: async () => {
+          await removeDeliverable(assignmentId, deliveryId);
           onChanged();
           showToast("交付項目已刪除");
         },
@@ -464,8 +463,8 @@ function openNextStepSheet(assignmentId, onChanged) {
       : html`<p>目前沒有未完成的製作步驟。</p>`,
   });
   sheet.querySelectorAll("[data-next-step]").forEach((button) => {
-    button.addEventListener("click", () => {
-      setNextTask(assignmentId, button.dataset.nextStep);
+    button.addEventListener("click", async () => {
+      await setNextTask(assignmentId, button.dataset.nextStep);
       closeSheet(() => {
         onChanged();
         showToast("已更新下一步");

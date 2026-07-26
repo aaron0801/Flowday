@@ -1,4 +1,5 @@
 import { clearToast, showToast } from "../components/feedback.js";
+import { updatePreferences } from "../data/durable-actions.js";
 import { runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { buildDiagnosticReport } from "../diagnostics/report.js";
 import { leaveSafeMode, renderMinimalSafeModeFallback, safeModeState } from "../diagnostics/safe-mode.js";
@@ -6,7 +7,6 @@ import { closeAllOverlays, navigate } from "../router.js";
 import {
   getState,
   resetAssignmentListFilters,
-  updatePreferences,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -66,9 +66,9 @@ export function renderSafeMode(root) {
       resetAssignmentListFilters();
       showToast("暫時搜尋與篩選已清除");
     });
-    qs("[data-safe-reset-view]", root)?.addEventListener("click", () => {
+    qs("[data-safe-reset-view]", root)?.addEventListener("click", async () => {
       const { displayName, greetingEnabled, theme } = getState().preferences;
-      updatePreferences({
+      await updatePreferences({
         displayName,
         greetingEnabled,
         theme,

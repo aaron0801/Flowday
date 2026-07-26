@@ -6,11 +6,13 @@ import { openCourseForm } from "../modals/course-form.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
-  getState,
-  selectSortedCourses,
   setCourseViewMode,
   toggleCoursePin,
   updatePreferences,
+} from "../data/durable-actions.js";
+import {
+  getState,
+  selectSortedCourses,
   updateUi,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
@@ -148,11 +150,11 @@ function bindCourses(root) {
 
 function bindCourseCards(root) {
   root.querySelectorAll("[data-pin-course]").forEach((button) => {
-    button.addEventListener("click", (event) => {
+    button.addEventListener("click", async (event) => {
       event.stopPropagation();
       const results = button.closest("[data-course-results]");
       const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
-      toggleCoursePin(button.dataset.pinCourse);
+      await toggleCoursePin(button.dataset.pinCourse);
       updateCourseResults(results);
       restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
     });
@@ -197,11 +199,11 @@ function updateCourseViewModeButton(root) {
   button.setAttribute("aria-pressed", String(compact));
 }
 
-function toggleCourseViewMode(root) {
+async function toggleCourseViewMode(root) {
   const results = qs("[data-course-results]", root);
   const anchor = captureVisibleAnchor(results, "[data-course-id]", "courseId");
   const next = getState().preferences.courseViewMode === "compact" ? "detailed" : "compact";
-  setCourseViewMode(next);
+  await setCourseViewMode(next);
   updateCourseResults(root);
   updateCourseViewModeButton(root);
   restoreVisibleAnchor(results, "[data-course-id]", "courseId", anchor);
@@ -231,8 +233,8 @@ function openCourseSort(root) {
     `,
   });
   sheet.querySelectorAll("[data-course-sort]").forEach((button) => {
-    button.addEventListener("click", () => {
-      updatePreferences({ courseSort: button.dataset.courseSort });
+    button.addEventListener("click", async () => {
+      await updatePreferences({ courseSort: button.dataset.courseSort });
       closeSheet(() => renderCourses(root));
     });
   });

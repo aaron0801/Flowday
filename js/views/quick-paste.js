@@ -1,19 +1,13 @@
 import { showToast } from "../components/feedback.js";
 import { bindDateSettingRows, courseStyle } from "../components/ui.js";
-import { runOperation, runStateTransaction, withPendingButton } from "../diagnostics/operations.js";
+import { createAssignments } from "../data/durable-actions.js";
+import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { confidenceLabel } from "../parser/confidence.js";
 import { buildReviewModel, parseAssignmentText } from "../parser/assignment-parser.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
-import {
-  createAssignment,
-  exportSnapshot,
-  getCourse,
-  getState,
-  importSnapshot,
-  updateUi,
-} from "../state.js";
+import { getCourse, getState, updateUi } from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML, uid } from "../utils/dom.js";
 import {
@@ -465,7 +459,7 @@ export function renderQuickPasteConfirm(root) {
     const values = collectReviewValues(form, parsed);
     if (!values) return;
     const submit = qs(".confirm-create-button", form);
-    const result = await withPendingButton(submit, "建立中…", async () => runStateTransaction({
+    const result = await withPendingButton(submit, "建立中…", async () => runOperation({
       key: "quick-paste:create",
       label: "建立整理後的作業",
       issueType: "assignment-create-failed",
@@ -473,14 +467,11 @@ export function renderQuickPasteConfirm(root) {
       blockedAction: "建立作業",
       reason: "至少一份整理結果無法建立",
       recommendation: "整理結果與原文已保留；確認作業名稱與課程後再試一次。",
-      snapshot: () => exportSnapshot(),
-      rollback: (snapshot) => importSnapshot(snapshot),
-      failWhen: (ids) => ids.length !== values.length,
-      execute: () => values.map((assignment) => createAssignment({
+      execute: () => createAssignments(values.map((assignment) => ({
         title: assignment.title,
         courseId: assignment.courseId,
         dueDate: assignment.dueDate,
-        dueTime: assignment.dueTime || "23:59",
+        dueTime: assignment.dueTime,
         subtasks: assignment.tasks.map((item) => ({ id: item.id, title: item.value })),
         deliverables: assignment.deliverables.map((item) => ({ id: item.id, title: item.value })),
         teacherRequirements: assignment.requirements.map((item) => item.value),
@@ -494,7 +485,7 @@ export function renderQuickPasteConfirm(root) {
         parsedAt: parsed.createdAt,
         sourceSegments: assignment.sourceSegments,
         parserWarnings: [...parsed.warnings, ...assignment.warnings],
-      })).filter(Boolean),
+      }))),
     }));
     if (!result.ok) {
       showToast("有作業建立失敗，請檢查必填欄位");

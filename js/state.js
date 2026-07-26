@@ -124,6 +124,31 @@ const initialSnapshot = normalizeAssignmentData(initialCourses, initialAssignmen
 });
 let state = clone(initialSnapshot);
 
+export function hydrateDurableState(input = {}) {
+  const preferences = {
+    ...clone(initialSettings),
+    ...loadPreferences(),
+    ...clone(input.preferences ?? {}),
+  };
+  state = {
+    courses: clone(input.courses ?? []),
+    assignments: clone(input.assignments ?? []),
+    tasks: clone(input.tasks ?? []),
+    deliverables: clone(input.deliverables ?? []),
+    requirements: clone(input.requirements ?? []),
+    gradingCriteria: clone(input.gradingCriteria ?? []),
+    resources: clone(input.resources ?? []),
+    preferences,
+    ui: {
+      assignmentList: defaultAssignmentListUi(preferences),
+      quickPaste: { sourceText: "", parsed: null },
+      home: { showCompleted: false },
+    },
+  };
+  emit("hydrateDurableState");
+  return getState();
+}
+
 function protectedMutation({
   key,
   label,
@@ -722,11 +747,11 @@ export function createAssignment(values) {
       const now = Date.now();
       if (signature === lastCreate.signature && now - lastCreate.at < 900) return lastCreate.id;
 
-      const id = uid("assignment");
+      const id = values.id || uid("assignment");
       const assignment = {
         id,
         ...payload,
-        createdAt: combineDateTime(localDateKey(), "12:00"),
+        createdAt: values.createdAt || combineDateTime(localDateKey(), "12:00"),
         nextStepId: "",
       };
       applyRequestedStatus(assignment, values.status);
@@ -965,7 +990,7 @@ export function createCourse(values) {
       const name = String(values.name ?? "").trim();
       if (!name) return null;
       const course = {
-        id: uid("course"),
+        id: values.id || uid("course"),
         name,
         teacher: String(values.teacher ?? "").trim() || "尚未設定老師",
         color: values.color ?? "blue",

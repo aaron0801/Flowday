@@ -6,11 +6,12 @@ import {
   missingEntityPage,
 } from "../components/ui.js";
 import { guardEntity } from "../diagnostics/operations.js";
+import { deleteCourse } from "../data/durable-actions.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import { deleteCourse, getCourse, getState, updateUi } from "../state.js";
+import { getCourse, getState, updateUi } from "../state.js";
 import { dueLabel } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -182,9 +183,9 @@ function openCourseMenu(courseId, root) {
         message: "這門課程目前沒有作業，可以安全刪除。",
         confirmLabel: "刪除課程",
         danger: true,
-        onConfirm: () => {
-          deleteCourse(courseId);
-          navigate("/courses", { replace: true });
+        onConfirm: async () => {
+          const result = await deleteCourse(courseId);
+          if (result.ok) navigate("/courses", { replace: true });
         },
       });
     });

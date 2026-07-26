@@ -1,6 +1,7 @@
 import { showToast } from "../components/feedback.js";
 import { reportFormValidation, validateCourseValues } from "../diagnostics/validation.js";
-import { createCourse, getCourse, getState, updateCourse } from "../state.js";
+import { createCourse, updateCourse } from "../data/durable-actions.js";
+import { getCourse, getState } from "../state.js";
 import { html, qs, qsa, raw } from "../utils/dom.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
@@ -43,7 +44,7 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
   let submitting = false;
 
   qs("[data-course-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (submitting) return;
     qsa("[data-error]", form).forEach((element) => {
@@ -75,8 +76,17 @@ export function openCourseForm({ courseId = null, onSaved = null } = {}) {
     submit.disabled = true;
     submit.setAttribute("aria-busy", "true");
     submit.textContent = course ? "儲存中…" : "建立中…";
-    const id = course ? course.id : createCourse(normalized);
-    const saved = course ? updateCourse(course.id, normalized) : Boolean(id);
+    let id = course?.id ?? null;
+    let saved = false;
+    try {
+      if (course) saved = await updateCourse(course.id, normalized);
+      else {
+        id = await createCourse(normalized);
+        saved = Boolean(id);
+      }
+    } catch {
+      saved = false;
+    }
     if (!saved) {
       submitting = false;
       submit.disabled = false;

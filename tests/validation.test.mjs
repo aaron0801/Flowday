@@ -52,6 +52,24 @@ test("相同課程與標題只警告，不直接阻擋", () => {
   assert.match(result.warnings.title, /重複/);
 });
 
+test("截止日期可留空，但截止時間不可脫離日期存在", () => {
+  const withoutDeadline = validateAssignmentValues({
+    title: "稍後安排的作業",
+    courseId: "course-1",
+    dueDate: "",
+    dueTime: "",
+  }, { courses, today: "2026-07-25" });
+  assert.equal(withoutDeadline.valid, true);
+
+  const orphanTime = validateAssignmentValues({
+    title: "錯誤時間",
+    courseId: "course-1",
+    dueDate: "",
+    dueTime: "23:59",
+  }, { courses, today: "2026-07-25" });
+  assert.equal(orphanTime.errors.dueTime, "請先選擇截止日期");
+});
+
 test("課程驗證會檢查名稱、老師長度與重複名稱", () => {
   const invalid = validateCourseValues({
     name: "新課程",

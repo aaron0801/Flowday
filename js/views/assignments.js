@@ -13,6 +13,10 @@ import { openRescheduleSheet } from "../modals/reschedule.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import {
+  setAssignmentSort,
+  setAssignmentViewMode,
+} from "../data/durable-actions.js";
+import {
   clearAssignmentAdvancedFilter,
   clearAssignmentAdvancedFilters,
   consumeAssignmentFilterRestoreNotice,
@@ -23,9 +27,7 @@ import {
   setAssignmentAdvancedFilters,
   setAssignmentSearchOpen,
   setAssignmentSearchQuery,
-  setAssignmentSort,
   setAssignmentStatusFilter,
-  setAssignmentViewMode,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 import { captureVisibleAnchor, restoreVisibleAnchor } from "../utils/view-mode.js";
@@ -173,7 +175,7 @@ function updateAssignmentViewModeButton(root) {
   button.setAttribute("aria-pressed", String(compact));
 }
 
-function toggleAssignmentViewMode(root) {
+async function toggleAssignmentViewMode(root) {
   const results = qs("[data-assignment-results]", root);
   const anchor = captureVisibleAnchor(
     results,
@@ -181,7 +183,7 @@ function toggleAssignmentViewMode(root) {
     "assignmentId",
   );
   const next = selectAssignmentList().viewMode === "compact" ? "detailed" : "compact";
-  setAssignmentViewMode(next);
+  await setAssignmentViewMode(next);
   updateAssignmentResults(root);
   updateAssignmentViewModeButton(root);
   restoreVisibleAnchor(
@@ -478,8 +480,8 @@ function openSortSheet(root) {
     `,
   });
   sheet.querySelectorAll("[data-sort-option]").forEach((button) => {
-    button.addEventListener("click", () => {
-      setAssignmentSort(button.dataset.sortOption);
+    button.addEventListener("click", async () => {
+      await setAssignmentSort(button.dataset.sortOption);
       closeSheet(() => {
         qs("[data-assignment-sort-label]", root).textContent = button.dataset.sortOption;
         qs("[data-action='sort-assignments']", root).setAttribute(

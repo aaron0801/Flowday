@@ -1,12 +1,12 @@
 import { showToast } from "../components/feedback.js";
 import {
-  getAssignment,
   removeSubtask,
   scheduleTask,
   setNextTask,
   unscheduleTask,
   updateSubtask,
-} from "../state.js";
+} from "../data/durable-actions.js";
+import { getAssignment } from "../state.js";
 import { isToday, isTomorrow, todayKey, tomorrowKey } from "../utils/date.js";
 import { html, qs, raw } from "../utils/dom.js";
 import { closeSheet, openConfirm, openSheet } from "./sheet.js";
@@ -37,24 +37,24 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
   });
 
   sheet.querySelectorAll("[data-task-action]").forEach((button) => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const action = button.dataset.taskAction;
       if (action === "edit") {
         closeSheet(() => openTaskEdit(assignmentId, taskId, onChanged));
       } else if (action === "next") {
-        setNextTask(assignmentId, taskId);
+        await setNextTask(assignmentId, taskId);
         closeSheet(() => {
           showToast("已更新下一步");
           onChanged?.();
         });
       } else if (action === "today" || action === "tomorrow") {
-        scheduleTask(assignmentId, taskId, action === "today" ? todayKey() : tomorrowKey());
+        await scheduleTask(assignmentId, taskId, action === "today" ? todayKey() : tomorrowKey());
         closeSheet(() => {
           showToast(action === "today" ? "已加入今天" : "已加入明天");
           onChanged?.();
         });
       } else if (action === "unschedule") {
-        unscheduleTask(assignmentId, taskId);
+        await unscheduleTask(assignmentId, taskId);
         closeSheet(() => {
           showToast("已移出目前安排");
           onChanged?.();
@@ -66,8 +66,8 @@ export function openTaskActions(assignmentId, taskId, onChanged) {
             message: "只會刪除這個製作步驟，不會刪除整份作業。",
             confirmLabel: "刪除",
             danger: true,
-            onConfirm: () => {
-              removeSubtask(assignmentId, taskId);
+            onConfirm: async () => {
+              await removeSubtask(assignmentId, taskId);
               showToast("子任務已刪除");
               onChanged?.();
             },
@@ -99,14 +99,14 @@ function openTaskEdit(assignmentId, taskId, onChanged) {
   });
   const form = qs("#task-edit-form", sheet);
   qs("[data-task-edit-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const title = String(new FormData(form).get("title")).trim();
     if (!title) {
       qs("[data-task-edit-error]", form).textContent = "請輸入子任務名稱";
       return;
     }
-    updateSubtask(assignmentId, taskId, { title });
+    await updateSubtask(assignmentId, taskId, { title });
     closeSheet(() => {
       showToast("子任務已更新");
       onChanged?.();

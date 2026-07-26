@@ -1,13 +1,9 @@
 import { showToast } from "../components/feedback.js";
 import { backHeader, courseStyle } from "../components/ui.js";
+import { deleteAssignment, reopenAssignment } from "../data/durable-actions.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
-import {
-  deleteAssignment,
-  getCourse,
-  reopenAssignment,
-  selectCompletedAssignments,
-} from "../state.js";
+import { getCourse, selectCompletedAssignments } from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -31,7 +27,7 @@ function completionCard(assignment) {
       <div class="compact-actions">
         <button class="button primary" type="button" data-completed-view>查看詳情</button>
         <button class="button secondary" type="button" data-completed-reopen>重新開啟</button>
-        <button class="button ghost danger-text" type="button" data-completed-delete>永久刪除</button>
+        <button class="button ghost danger-text" type="button" data-completed-delete>移到垃圾桶</button>
       </div>
     </article>
   `);
@@ -74,8 +70,8 @@ function bindCompleted(root) {
         title: "重新開啟這份作業？",
         message: "已完成的製作步驟與交付項目會保留，狀態將依目前內容重新判定。",
         confirmLabel: "重新開啟",
-        onConfirm: () => {
-          reopenAssignment(assignmentId);
+        onConfirm: async () => {
+          await reopenAssignment(assignmentId);
           renderCompletedAssignments(root);
           showToast("作業已移回進行中列表");
         },
@@ -83,14 +79,14 @@ function bindCompleted(root) {
     });
     qs("[data-completed-delete]", card).addEventListener("click", () => {
       openConfirm({
-        title: `永久刪除「${card.querySelector("h2").textContent}」？`,
-        message: "這會一併刪除子任務與交付清單，且無法從已完成頁復原。",
-        confirmLabel: "永久刪除",
+        title: `將「${card.querySelector("h2").textContent}」移到垃圾桶？`,
+        message: "作業、子任務與交付清單可以稍後從垃圾桶復原。",
+        confirmLabel: "移到垃圾桶",
         danger: true,
-        onConfirm: () => {
-          deleteAssignment(assignmentId);
+        onConfirm: async () => {
+          await deleteAssignment(assignmentId);
           renderCompletedAssignments(root);
-          showToast("已永久刪除作業");
+          showToast("作業已移到垃圾桶");
         },
       });
     });

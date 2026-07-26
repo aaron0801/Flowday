@@ -1,5 +1,6 @@
 import { showToast } from "../components/feedback.js";
 import { pageHeader } from "../components/ui.js";
+import { updatePreferences } from "../data/durable-actions.js";
 import {
   clearResolvedIssues,
   configureDiagnostics,
@@ -34,8 +35,6 @@ import {
   getState,
   importSnapshot,
   restoreDemoData,
-  updatePreferences,
-  updateSetting,
 } from "../state.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 import { localDateKey } from "../utils/date.js";
@@ -324,8 +323,8 @@ export function renderSettings(root) {
 
 function bindSettings(root) {
   root.querySelectorAll('input[name="theme"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      updateSetting("theme", radio.value);
+    radio.addEventListener("change", async () => {
+      await updatePreferences({ theme: radio.value });
       applyTheme(radio.value);
       showToast("顯示模式已更新");
     });
@@ -391,12 +390,12 @@ function bindSettings(root) {
   });
   root.querySelectorAll("[data-setting]").forEach((input) => {
     if (input.name === "theme") return;
-    input.addEventListener("change", () => {
+    input.addEventListener("change", async () => {
       const value = input.type === "checkbox" ? input.checked : input.value;
       const normalizedValue = input.dataset.setting === "diagnosticRetentionDays"
         ? Number(value)
         : value;
-      updateSetting(input.dataset.setting, normalizedValue);
+      await updatePreferences({ [input.dataset.setting]: normalizedValue });
       if (input.dataset.setting === "diagnosticRetentionDays") {
         configureDiagnostics({ diagnosticRetentionDays: normalizedValue });
       }
@@ -676,8 +675,8 @@ function openDisplayName(root) {
   });
   const input = qs("#display-name", sheet);
   qs("[data-name-cancel]", sheet.parentElement).addEventListener("click", () => closeSheet());
-  qs("[data-name-save]", sheet.parentElement).addEventListener("click", () => {
-    updatePreferences({ displayName: input.value });
+  qs("[data-name-save]", sheet.parentElement).addEventListener("click", async () => {
+    await updatePreferences({ displayName: input.value });
     closeSheet(() => {
       renderSettings(root);
       showToast("稱呼已更新");

@@ -219,6 +219,89 @@ export class FlowdayLocalDatabase {
     return normalized;
   }
 
+  async writeMutationBatch(mutations = []) {
+    if (!mutations.length) return [];
+    const stores = [
+      LOCAL_STORES.entities,
+      LOCAL_STORES.outbox,
+      LOCAL_STORES.snapshots,
+      LOCAL_STORES.trash,
+    ];
+    const transaction = this.database.transaction(stores, "readwrite");
+    const entityStore = transaction.objectStore(LOCAL_STORES.entities);
+    const outboxStore = transaction.objectStore(LOCAL_STORES.outbox);
+    const snapshots = transaction.objectStore(LOCAL_STORES.snapshots);
+    const trash = transaction.objectStore(LOCAL_STORES.trash);
+    const results = [];
+    for (const mutation of mutations) {
+      const {
+        entityType,
+        entity,
+        operation = "upsert",
+        baseRevision,
+        clientMutationId = crypto.randomUUID(),
+        createSnapshot = true,
+      } = mutation;
+      const key = accountEntityKey(this.accountId, entityType, entity.id);
+      const previous = await requestResult(entityStore.get(key));
+      const now = new Date().toISOString();
+      const normalized = normalizePrivateEntity({
+        ...entity,
+        client_mutation_id: clientMutationId,
+        last_modified_device_id: this.deviceId,
+        updated_at: now,
+        deleted_at: operation === "delete" ? now : entity.deleted_at ?? null,
+      }, {
+        accountId: this.accountId,
+        entityType,
+        now,
+      });
+      if (createSnapshot && previous) {
+        snapshots.put({
+          key: accountScopedKey(this.accountId, `snapshot:${clientMutationId}`),
+          accountId: this.accountId,
+          createdAt: now,
+          reason: operation,
+          entityType,
+          entityId: entity.id,
+          value: previous,
+        });
+      }
+      entityStore.put(normalized);
+      if (normalized.deleted_at) {
+        trash.put({
+          key,
+          accountId: this.accountId,
+          entityType,
+          entityId: normalized.id,
+          deletedAt: normalized.deleted_at,
+          value: normalized,
+        });
+      } else {
+        trash.delete(key);
+      }
+      outboxStore.add({
+        accountId: this.accountId,
+        entityType,
+        entityId: normalized.id,
+        operation,
+        baseRevision: Number.isFinite(baseRevision)
+          ? Number(baseRevision)
+          : Number(previous?.revision) || 0,
+        clientMutationId,
+        payload: normalized,
+        status: "pending",
+        attempts: 0,
+        createdAt: now,
+        nextAttemptAt: now,
+        lastError: null,
+      });
+      results.push(normalized);
+    }
+    await transactionDone(transaction);
+    return results;
+  }
+
   async applyRemoteEntity({
     entityType,
     entity,
@@ -426,4 +509,17 @@ export class FlowdayLocalDatabase {
 export async function createLocalDatabase(options = {}) {
   const database = await openLocalDatabase(options);
   return new FlowdayLocalDatabase(database, options);
+}
+
+export async function listLocalAccounts(options = {}) {
+  const database = await openLocalDatabase(options);
+  try {
+    const transaction = database.transaction(LOCAL_STORES.accounts, "readonly");
+    const rows = await requestResult(transaction.objectStore(LOCAL_STORES.accounts).getAll());
+    await transactionDone(transaction);
+    return rows.sort((a, b) =>
+      String(b.lastAuthenticatedAt ?? "").localeCompare(String(a.lastAuthenticatedAt ?? "")));
+  } finally {
+    database.close();
+  }
 }

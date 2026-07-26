@@ -5,9 +5,9 @@ import {
   reportFormValidation,
   validateAssignmentValues,
 } from "../diagnostics/validation.js";
+import { createAssignment } from "../data/durable-actions.js";
 import { navigate } from "../router.js";
-import { createAssignment, getCourse, getState } from "../state.js";
-import { localDateKey } from "../utils/date.js";
+import { getCourse, getState } from "../state.js";
 import { html, qs, qsa } from "../utils/dom.js";
 import { openCoursePicker } from "./course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "./sheet.js";
@@ -26,7 +26,7 @@ export function openAssignmentForm({
     return;
   }
 
-  const { courses, preferences } = getState();
+  const { courses } = getState();
   let selectedCourseId = preselectedCourseId || courses[0]?.id || "";
   let dirty = false;
   let submitting = false;
@@ -54,14 +54,14 @@ export function openAssignmentForm({
       <div class="date-settings card">
         <label class="date-setting-row field" data-field="dueDate" for="assignment-date">
           <span>截止日期</span>
-          <input id="assignment-date" type="date" name="dueDate" value="${localDateKey()}" aria-label="截止日期" required />
+          <input id="assignment-date" type="date" name="dueDate" value="" aria-label="截止日期，可不設定" />
           <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
           <span class="field-error" data-error="dueDate"></span>
           <span class="date-setting-chevron" aria-hidden="true">›</span>
         </label>
         <label class="date-setting-row field" for="assignment-time">
           <span>截止時間</span>
-          <input id="assignment-time" type="time" name="dueTime" value="${preferences.defaultDeadline}" aria-label="截止時間" />
+          <input id="assignment-time" type="time" name="dueTime" value="" aria-label="截止時間，可不設定" disabled />
           <span class="date-setting-value" data-date-setting-value aria-hidden="true"></span>
           <span class="date-setting-chevron" aria-hidden="true">›</span>
         </label>
@@ -98,6 +98,16 @@ export function openAssignmentForm({
   const form = qs("#assignment-form", sheet);
   bindDateSettingRows(form);
   const submit = qs("[data-form-submit]", sheet.parentElement);
+  const dueDateInput = qs("[name='dueDate']", form);
+  const dueTimeInput = qs("[name='dueTime']", form);
+
+  const syncTimeAvailability = () => {
+    const hasDate = Boolean(dueDateInput.value);
+    dueTimeInput.disabled = !hasDate;
+    if (!hasDate) dueTimeInput.value = "";
+    dueTimeInput.dispatchEvent(new Event("input", { bubbles: false }));
+  };
+  dueDateInput.addEventListener("change", syncTimeAvailability);
 
   form.addEventListener("input", (event) => {
     dirty = true;
@@ -126,7 +136,7 @@ export function openAssignmentForm({
     });
   });
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (submitting) return;
     qsa(".field", form).forEach((field) => field.classList.remove("has-error"));
@@ -160,21 +170,26 @@ export function openAssignmentForm({
 
     submitting = true;
     submit.disabled = true;
-    const savedId = createAssignment({
-      title: values.title,
-      courseId: values.courseId,
-      dueDate: values.dueDate,
-      dueTime: values.dueTime || preferences.defaultDeadline,
-      priority: "中",
-      status: "未開始",
-      description: "",
-      subtasks: [],
-      deliverables: [],
-      teacherRequirements: [],
-      gradingCriteria: [],
-      resources: [],
-      notes: "",
-    });
+    let savedId = null;
+    try {
+      savedId = await createAssignment({
+        title: values.title,
+        courseId: values.courseId,
+        dueDate: values.dueDate,
+        dueTime: values.dueTime,
+        priority: "中",
+        status: "未開始",
+        description: "",
+        subtasks: [],
+        deliverables: [],
+        teacherRequirements: [],
+        gradingCriteria: [],
+        resources: [],
+        notes: "",
+      });
+    } catch {
+      savedId = null;
+    }
 
     if (!savedId) {
       submitting = false;
