@@ -12,8 +12,8 @@ import {
 } from "../js/utils/date.js";
 
 test("本地日期鍵不經 UTC 轉換", () => {
-  const taipeiMidnight = new Date("2026-07-24T00:05:00+08:00");
-  assert.equal(localDateKey(taipeiMidnight), "2026-07-24");
+  const localMidnight = new Date(2026, 6, 24, 0, 5);
+  assert.equal(localDateKey(localMidnight), "2026-07-24");
 });
 
 test("今天、明天與後天", () => {
