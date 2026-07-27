@@ -16,9 +16,12 @@ begin
     if new.user_id is distinct from auth.uid() then
       raise exception 'flowday_user_id_mismatch' using errcode = '42501';
     end if;
-    new.created_at := coalesce(new.created_at, now());
-    new.updated_at := coalesce(new.updated_at, new.created_at);
+    new.created_at := now();
+    new.updated_at := new.created_at;
     new.revision := 1;
+    if tg_table_name = 'profiles' then
+      new.access_status := 'active';
+    end if;
   else
     if new.user_id is distinct from old.user_id then
       raise exception 'flowday_user_id_immutable' using errcode = '42501';
@@ -268,7 +271,7 @@ begin
     execute format('alter table public.%I enable row level security', table_name);
     execute format('alter table public.%I force row level security', table_name);
     execute format('revoke all on public.%I from anon', table_name);
-    execute format('grant select, insert, update, delete on public.%I to authenticated', table_name);
+    execute format('grant select, insert, update on public.%I to authenticated', table_name);
     execute format(
       'create policy %I on public.%I for select to authenticated using (user_id = (select auth.uid()))',
       table_name || '_select_own',
@@ -283,11 +286,6 @@ begin
       'create policy %I on public.%I for update to authenticated '
       || 'using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))',
       table_name || '_update_own',
-      table_name
-    );
-    execute format(
-      'create policy %I on public.%I for delete to authenticated using (user_id = (select auth.uid()))',
-      table_name || '_delete_own',
       table_name
     );
     execute format(
@@ -439,7 +437,7 @@ begin
 
   default_payload := case target_table
     when 'profiles' then jsonb_build_object(
-      'display_name', '', 'access_status', 'active'
+      'display_name', ''
     )
     when 'devices' then jsonb_build_object(
       'name', 'Flowday 裝置'
@@ -469,12 +467,15 @@ begin
   end;
 
   safe_payload := default_payload || (coalesce(payload, '{}'::jsonb)
-    - 'user_id' - 'created_at' - 'updated_at' - 'revision')
+    - 'user_id' - 'created_at' - 'updated_at' - 'revision' - 'access_status')
     || jsonb_build_object(
       'id', entity_id,
       'user_id', auth.uid(),
       'client_mutation_id', client_mutation_id
     );
+  if target_table = 'profiles' and existing is null then
+    safe_payload := safe_payload || jsonb_build_object('access_status', 'active');
+  end if;
 
   if existing is null then
     execute format(
@@ -538,22 +539,30 @@ grant execute on function public.delete_my_flowday_data() to authenticated;
 create or replace function public.purge_deleted_entity(entity_type text, entity_id uuid)
 returns void
 language plpgsql
-security invoker
+security definer
 set search_path = public
 as $$
 declare
   target_table text := public.flowday_table_name(entity_type);
+  target_entity_id uuid := entity_id;
+  current_user_id uuid := auth.uid();
 begin
-  if auth.uid() is null then
+  if current_user_id is null then
     raise exception 'flowday_auth_required' using errcode = '42501';
   end if;
   if target_table is null then
     raise exception 'flowday_unknown_entity_type';
   end if;
+  if target_table = 'assignments' then
+    delete from public.assignment_blocks
+    where assignment_id = target_entity_id
+      and user_id = current_user_id
+      and deleted_at is not null;
+  end if;
   execute format(
     'delete from public.%I where id = $1 and user_id = $2 and deleted_at is not null',
     target_table
-  ) using entity_id, auth.uid();
+  ) using target_entity_id, current_user_id;
 end;
 $$;
 

@@ -30,14 +30,24 @@ test("所有私人表預設拒絕 anonymous 並啟用與強制 RLS", () => {
   assert.match(migration, /alter table public\.%I enable row level security/);
   assert.match(migration, /alter table public\.%I force row level security/);
   assert.match(migration, /revoke all on public\.%I from anon/);
+  assert.match(migration, /grant select, insert, update on public\.%I to authenticated/);
+  assert.doesNotMatch(migration, /grant select, insert, update, delete on public\.%I/);
+  assert.doesNotMatch(migration, /for delete to authenticated/);
   assert.match(migration, /user_id = \(select auth\.uid\(\)\)/);
 });
 
 test("user_id、created_at 與 revision 由 trigger 保護", () => {
   assert.match(migration, /flowday_user_id_immutable/);
   assert.match(migration, /flowday_created_at_immutable/);
+  assert.match(migration, /new\.created_at := now\(\)/);
   assert.match(migration, /new\.revision := old\.revision \+ 1/);
   assert.match(migration, /new\.user_id is distinct from auth\.uid\(\)/);
+});
+
+test("profile access_status 不能由前端 payload 設定或修改", () => {
+  assert.match(migration, /new\.access_status := 'active'/);
+  assert.match(migration, /flowday_access_status_immutable/);
+  assert.match(migration, /- 'access_status'/);
 });
 
 test("原子 mutation RPC 會檢查 base revision 與 client mutation 去重", () => {
@@ -54,6 +64,9 @@ test("一般資料以 tombstone 保存，完整刪除只允許本人 RPC", () =>
   assert.match(migration, /create or replace function public\.delete_my_flowday_data/);
   assert.match(migration, /current_user_id uuid := auth\.uid\(\)/);
   assert.match(migration, /revoke all on function public\.delete_my_flowday_data\(\) from public, anon/);
+  assert.match(migration, /create or replace function public\.purge_deleted_entity/);
+  assert.match(migration, /security definer[\s\S]*delete from public\.assignment_blocks/);
+  assert.match(migration, /deleted_at is not null/);
 });
 
 test("原子 mutation insert 先補資料表預設值，避免 jsonb 寫入繞過 SQL default", () => {
