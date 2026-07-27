@@ -6,6 +6,14 @@ const migration = await readFile(
   new URL("../supabase/migrations/202607270001_flowday_cloud_schema_v1.sql", import.meta.url),
   "utf8",
 );
+const hardeningMigration = await readFile(
+  new URL("../supabase/migrations/202607270002_harden_project_rls_event_trigger.sql", import.meta.url),
+  "utf8",
+);
+const triggerFixMigration = await readFile(
+  new URL("../supabase/migrations/202607270003_fix_private_row_trigger.sql", import.meta.url),
+  "utf8",
+);
 
 const privateTables = [
   "profiles",
@@ -73,4 +81,28 @@ test("原子 mutation insert 先補資料表預設值，避免 jsonb 寫入繞�
   assert.match(migration, /default_payload := case target_table/);
   assert.match(migration, /when 'assignments' then jsonb_build_object/);
   assert.match(migration, /safe_payload := default_payload \|\|/);
+});
+
+test("Supabase RLS 自動啟用函式不暴露為公開 RPC", () => {
+  assert.match(
+    hardeningMigration,
+    /revoke all on function public\.rls_auto_enable\(\) from public, anon, authenticated/,
+  );
+  assert.match(
+    hardeningMigration,
+    /alter function public\.flowday_table_name\(text\)[\s\S]*set search_path = pg_catalog, public/,
+  );
+  assert.doesNotMatch(hardeningMigration, /\b(drop|truncate|reset)\b/i);
+});
+
+test("共用 private row trigger 不會在非 profile 資料列讀取不存在欄位", () => {
+  assert.match(
+    triggerFixMigration,
+    /if tg_table_name = 'profiles' then[\s\S]*to_jsonb\(new\)->>'access_status'/,
+  );
+  assert.doesNotMatch(
+    triggerFixMigration,
+    /tg_table_name = 'profiles' and new\.access_status/,
+  );
+  assert.doesNotMatch(triggerFixMigration, /\b(drop|truncate|reset)\b/i);
 });

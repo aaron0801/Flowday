@@ -81,7 +81,7 @@ http://localhost:4173
 ## 資料、安全與已知限制
 
 - 作業、課程、作業項目、偏好、校務個人狀態與通知規則先寫入 IndexedDB，再由 Outbox 同步；`localStorage` 不再是正式作業資料來源。
-- Supabase migration 位於 `supabase/migrations/`。RLS 的 SQL 靜態測試已涵蓋 anonymous 拒絕、本人資料限制與不可變欄位；遠端專案仍必須實際套用 migration，並以兩個真實帳號完成交叉存取驗收。
+- Supabase migration 位於 `supabase/migrations/`。Cloud Schema 1 與兩個安全修正已套用至 `flowday-dev`；靜態測試、可回滾遠端交易測試及 anonymous Publishable Key 測試已通過。兩個真實 Google 帳號的 OAuth／PostgREST 交叉存取仍須在 Staging 驗收。
 - Staging 使用公開 Publishable Key；Repository 不包含 service role、資料庫密碼、Google Client Secret、OAuth Token 或 Supabase Session。
 - 規則式 Parser 2.0 能區分新增、更新、延期、取消、課程／校務公告與否定句，但不能保證理解所有老師公告；不確定內容仍需人工確認。
 - AI provider 介面已建立但 `aiParserEnabled=false`，沒有 Gemini Key，也不會從前端呼叫 AI。
@@ -128,8 +128,8 @@ tests/                     日期、中央 state 與 parser 測試
 
 ## 上線前必要驗收
 
-1. 由已登入 Supabase CLI 的操作者將 migration 套用至 `flowday-dev`，確認沒有既有資料會被破壞。
-2. 以兩個 Google 測試帳號驗證 RLS、衝突、刪除個人雲端資料、離線修改與重新連線。
+1. 以兩個真實 Google 測試帳號驗證 OAuth、PostgREST RLS、衝突、刪除個人雲端資料、離線修改與重新連線。
+2. 以兩台裝置驗證 Realtime 與回到前景後的完整同步。
 3. 在實體 iPhone Safari 與 standalone 驗證 OAuth callback、中文鍵盤、Sheet footer、VoiceOver、Dynamic Type、安全區、背景返回與 PWA 更新。
 4. 完成上述驗收前，只能把 0.3.0 視為 Staging 候選，不得更新正式 `/Flowday/`。
 
