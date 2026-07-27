@@ -925,6 +925,8 @@
 .auth-page,
 .onboarding-page {
   width: min(100%, 29rem);
+  min-width: 0;
+  max-width: 100%;
   padding-block: var(--space-4);
 }
 

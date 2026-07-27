@@ -38,9 +38,33 @@ async function enterDemo(page, route = "#/") {
 }
 
 async function noOverflow(page) {
-  expect(await page.evaluate(() =>
-    document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )).toBeLessThanOrEqual(1);
+  const diagnostics = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    offenders: [...document.querySelectorAll("*")]
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          selector: [
+            element.tagName.toLowerCase(),
+            element.id ? `#${element.id}` : "",
+            ...[...element.classList].map((name) => `.${name}`),
+          ].join(""),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        };
+      })
+      .filter((item) =>
+        item.left < -1
+        || item.right > document.documentElement.clientWidth + 1
+        || item.scrollWidth > item.clientWidth + 1)
+      .slice(0, 12),
+  }));
+  expect(
+    diagnostics.overflow,
+    `水平溢位元素：${JSON.stringify(diagnostics.offenders)}`,
+  ).toBeLessThanOrEqual(1);
 }
 
 test("作業列表與格狀模式保留排序並可進入詳情", async ({ page }, testInfo) => {
