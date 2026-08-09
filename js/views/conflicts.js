@@ -31,9 +31,10 @@ function differences(conflict) {
     }));
 }
 
-export async function renderConflicts(root) {
+export async function renderConflicts(root, { signal = null } = {}) {
   const runtime = flowdayRuntime();
   const conflicts = await runtime.local.listConflicts();
+  if (signal?.aborted) return;
   setHTML(root, html`
     <div class="page settings-subpage conflicts-page">
       ${backHeader("同步衝突", "/settings/account")}

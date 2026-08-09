@@ -18,30 +18,38 @@
     <link rel="stylesheet" href="./css/components.css" />
     <link rel="stylesheet" href="./css/layouts.css" />
     <link rel="stylesheet" href="./css/pages.css" />
+    <link rel="stylesheet" href="./css/agenda.css" />
+    <link rel="stylesheet" href="./css/quick-add.css" />
+    <link rel="stylesheet" href="./css/focus.css" />
     <link rel="stylesheet" href="./css/themes.css" />
     <link rel="stylesheet" href="./css/responsive.css" />
     <title>Flowday</title>
   </head>
   <body>
     <div class="app-shell">
-      <main id="app" class="app-main" tabindex="-1" aria-live="polite"></main>
+      <p id="route-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+      <main id="app" class="app-main" tabindex="-1"></main>
 
       <nav class="bottom-nav" aria-label="主要導覽">
         <a class="nav-item" href="#/" data-route="home" aria-label="首頁">
           <span class="nav-icon" data-icon="home" aria-hidden="true"></span>
           <span>首頁</span>
         </a>
+        <a class="nav-item" href="#/week" data-route="week" aria-label="本週">
+          <span class="nav-icon" data-icon="list" aria-hidden="true"></span>
+          <span>本週</span>
+        </a>
         <a class="nav-item" href="#/assignments" data-route="assignments" aria-label="作業">
           <span class="nav-icon" data-icon="assignments" aria-hidden="true"></span>
           <span>作業</span>
         </a>
-        <a class="nav-item" href="#/courses" data-route="courses" aria-label="課程">
-          <span class="nav-icon" data-icon="courses" aria-hidden="true"></span>
-          <span>課程</span>
+        <a class="nav-item" href="#/calendar" data-route="calendar" aria-label="行事曆">
+          <span class="nav-icon" data-icon="calendar" aria-hidden="true"></span>
+          <span>行事曆</span>
         </a>
-        <a class="nav-item" href="#/settings" data-route="settings" aria-label="設定">
-          <span class="nav-icon" data-icon="settings" aria-hidden="true"></span>
-          <span>設定</span>
+        <a class="nav-item" href="#/more" data-route="more" aria-label="更多">
+          <span class="nav-icon" data-icon="more" aria-hidden="true"></span>
+          <span>更多</span>
         </a>
       </nav>
     </div>

@@ -7,17 +7,16 @@ import {
   listTrash,
   permanentlyDeleteTrashItem,
   restoreTrashItem,
+  TRASH_TYPE_LABELS,
 } from "../data/trash-service.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
-const TYPE_LABELS = {
-  courses: "課程",
-  assignments: "作業",
-  assignment_blocks: "作業項目",
-};
-
-export async function renderTrash(root) {
-  const items = (await listTrash()).filter((item) => TYPE_LABELS[item.entityType]);
+export async function renderTrash(root, { signal = null } = {}) {
+  const items = (await listTrash()).filter((item) => (
+    TRASH_TYPE_LABELS[item.entityType]
+    && !item.hiddenByParent
+  ));
+  if (signal?.aborted) return;
   setHTML(root, html`
     <div class="page settings-subpage trash-page">
       ${backHeader("垃圾桶", "/settings/data", items.length
@@ -31,7 +30,7 @@ export async function renderTrash(root) {
                 <article class="trash-row" data-trash-key="${item.entityType}:${item.entityId}">
                   <div>
                     <strong>${item.title}</strong>
-                    <span>${TYPE_LABELS[item.entityType]}・${new Date(item.deletedAt).toLocaleDateString("zh-TW")}</span>
+                    <span>${item.typeLabel}・${new Date(item.deletedAt).toLocaleDateString("zh-TW")}</span>
                   </div>
                   <button class="button secondary" type="button" data-trash-restore>復原</button>
                   <button class="button ghost danger-text" type="button" data-trash-delete>永久刪除</button>
@@ -43,7 +42,7 @@ export async function renderTrash(root) {
             <div class="empty-state card">
               <div class="empty-state-content">
                 <h2>垃圾桶是空的</h2>
-                <p>刪除的課程、作業與作業項目會先保留在這裡。</p>
+                <p>刪除的課程、作業、考試、專案項目與提醒會先保留在這裡。</p>
               </div>
             </div>
           `)}

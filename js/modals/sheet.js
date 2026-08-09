@@ -8,12 +8,24 @@ let lockedScrollY = 0;
 function focusableElements(layer) {
   return [...layer.querySelectorAll(
     'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-  )].filter((element) => !element.hidden && element.offsetParent !== null);
+  )].filter((element) => (
+    !element.hidden
+    && element.offsetParent !== null
+    && !element.matches(".sheet-backdrop")
+    && !element.closest("[inert]")
+  ));
 }
 
 function focusFirst(layer) {
   const target = layer.querySelector("[autofocus]") ?? focusableElements(layer)[0];
   target?.focus({ preventScroll: true });
+}
+
+function setLayerInteractive(entry, interactive) {
+  if (!entry?.layer) return;
+  entry.layer.inert = !interactive;
+  if (interactive) entry.layer.removeAttribute("aria-hidden");
+  else entry.layer.setAttribute("aria-hidden", "true");
 }
 
 function lockBackground() {
@@ -112,11 +124,16 @@ export function openSheet({
       renderedLayer.remove();
       unlockBackground();
       const remaining = layers.at(-1);
-      if (remaining) focusFirst(remaining.layer);
+      if (remaining) {
+        setLayerInteractive(remaining, true);
+        focusFirst(qs(".sheet", remaining.layer) ?? remaining.layer);
+      }
       else previousFocus?.focus?.({ preventScroll: true });
     },
   };
+  setLayerInteractive(layers.at(-1), false);
   layers.push(entry);
+  setLayerInteractive(entry, true);
   lockBackground();
 
   entry.id = openOverlay({

@@ -1,0 +1,100 @@
+.quick-add-sheet {
+  max-height: min(92dvh, 52rem);
+}
+.quick-add-source,
+.quick-add-preview {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.quick-add-source textarea {
+  min-height: 7.5rem;
+  max-height: 14rem;
+  resize: vertical;
+}
+
+.quick-add-source-meta {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-small);
+}
+
+.quick-add-preview {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-divider);
+}
+
+.quick-add-type,
+.quick-add-priority,
+.quick-add-course-options {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.quick-add-choice {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-weight: 650;
+}
+
+.quick-add-choice.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.quick-add-date-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.quick-add-date-grid input {
+  width: 100%;
+  min-width: 0;
+}
+
+.quick-add-warnings,
+.inline-notice {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+}
+
+.quick-add-warnings p,
+.inline-notice,
+.quick-add-privacy {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.quick-add-privacy {
+  color: var(--color-text-tertiary);
+}
+
+@media (max-width: 360px), (min-resolution: 2dppx) and (min-width: 320px) and (max-width: 430px) {
+  .quick-add-date-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-add-choice {
+    transition: none;
+  }
+}

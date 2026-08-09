@@ -1,4 +1,9 @@
-import { APP_METADATA } from "../metadata.js?v=18";
+import { APP_METADATA } from "../metadata.js?v=19";
+import {
+  CLOUD_DB_SCHEMA_VERSION,
+  LOCAL_DB_SCHEMA_VERSION,
+  entityTypesForCloudSchema,
+} from "../data/schema.js";
 import { REQUIRED_ROUTE_NAMES, ROUTES } from "../route-definitions.js";
 import { SCHOOL_CALENDAR_DATA_VERSION } from "../school-calendar/constants.js";
 import { validateSchoolCalendarEvent } from "../school-calendar/schema.js";
@@ -180,6 +185,276 @@ function stateChecks(state = {}) {
     "部分顯示偏好需要修復",
     preferenceValid ? "偏好格式正確" : "主題或顯示模式格式不正確",
     "Flowday 可保留稱呼與資料，只重設顯示偏好。",
+  ));
+  return results;
+}
+
+function activeRows(rows) {
+  return (Array.isArray(rows) ? rows : []).filter((row) => !row?.deleted_at);
+}
+
+function canonicalRelationIssues(snapshot = {}) {
+  const courses = new Set(activeRows(snapshot.courses).map((row) => row.id));
+  const things = activeRows(snapshot.things);
+  const thingsById = new Map(things.map((row) => [row.id, row]));
+  const assignmentDetails = activeRows(snapshot.assignment_details);
+  const examDetails = activeRows(snapshot.exam_details);
+  const projectDetails = activeRows(snapshot.project_details);
+  const blocks = activeRows(snapshot.item_blocks);
+  const blocksById = new Map(blocks.map((row) => [row.id, row]));
+  const scheduleRules = activeRows(snapshot.course_schedule_rules);
+  const scheduleRuleIds = new Set(scheduleRules.map((row) => row.id));
+  const tags = new Set(activeRows(snapshot.tags).map((row) => row.id));
+  const issues = [];
+
+  things.forEach((thing) => {
+    if (thing.course_id && !courses.has(thing.course_id)) {
+      issues.push({ code: "missing-course", entityType: "things", entityId: thing.id });
+    }
+    const nextAction = String(thing.legacy_payload?.next_action ?? "").trim();
+    const nextBlock = nextAction ? blocksById.get(nextAction) : null;
+    if (nextAction && (!nextBlock || nextBlock.thing_id !== thing.id)) {
+      issues.push({ code: "missing-next-action", entityType: "things", entityId: thing.id });
+    }
+  });
+  assignmentDetails.forEach((detail) => {
+    if (thingsById.get(detail.thing_id)?.type !== "assignment") {
+      issues.push({ code: "invalid-assignment-detail", entityType: "assignment_details", entityId: detail.id });
+    }
+  });
+  examDetails.forEach((detail) => {
+    if (thingsById.get(detail.thing_id)?.type !== "exam") {
+      issues.push({ code: "invalid-exam-detail", entityType: "exam_details", entityId: detail.id });
+    }
+  });
+  projectDetails.forEach((detail) => {
+    if (!thingsById.has(detail.thing_id)
+      || (detail.parent_thing_id && !thingsById.has(detail.parent_thing_id))) {
+      issues.push({ code: "invalid-project-detail", entityType: "project_details", entityId: detail.id });
+    }
+  });
+  blocks.forEach((block) => {
+    if (!thingsById.has(block.thing_id)
+      || (block.stage_id && !thingsById.has(block.stage_id))) {
+      issues.push({ code: "orphan-block", entityType: "item_blocks", entityId: block.id });
+    }
+  });
+  activeRows(snapshot.thing_reminders).forEach((row) => {
+    if (!thingsById.has(row.thing_id)) {
+      issues.push({ code: "orphan-reminder", entityType: "thing_reminders", entityId: row.id });
+    }
+  });
+  ["item_links", "item_attachments"].forEach((entityType) => {
+    activeRows(snapshot[entityType]).forEach((row) => {
+      if (!thingsById.has(row.thing_id)) {
+        issues.push({ code: "orphan-item-data", entityType, entityId: row.id });
+      }
+    });
+  });
+  scheduleRules.forEach((row) => {
+    if (!courses.has(row.course_id)) {
+      issues.push({ code: "orphan-schedule-rule", entityType: "course_schedule_rules", entityId: row.id });
+    }
+  });
+  activeRows(snapshot.course_occurrence_exceptions).forEach((row) => {
+    if (!scheduleRuleIds.has(row.schedule_rule_id)) {
+      issues.push({ code: "orphan-schedule-exception", entityType: "course_occurrence_exceptions", entityId: row.id });
+    }
+  });
+  activeRows(snapshot.thing_tags).forEach((row) => {
+    if (!thingsById.has(row.thing_id) || !tags.has(row.tag_id)) {
+      issues.push({ code: "orphan-tag-link", entityType: "thing_tags", entityId: row.id });
+    }
+  });
+  return issues;
+}
+
+function canonicalDateIssues(snapshot = {}) {
+  const issues = [];
+  const dateTimeFields = [
+    ["start_date", "start_time"],
+    ["end_date", "end_time"],
+    ["due_date", "due_time"],
+  ];
+  activeRows(snapshot.things).forEach((thing) => {
+    dateTimeFields.forEach(([dateKey, timeKey]) => {
+      const date = thing[dateKey];
+      const time = thing[timeKey];
+      if (time && !date) {
+        issues.push({ entityType: "things", entityId: thing.id, field: timeKey });
+        return;
+      }
+      if (date && !isValidDateTime(`${date}${time ? `T${String(time).slice(0, 5)}` : ""}`)) {
+        issues.push({ entityType: "things", entityId: thing.id, field: dateKey });
+      }
+    });
+  });
+  activeRows(snapshot.item_blocks).forEach((block) => {
+    if (block.due_time && !block.due_date) {
+      issues.push({ entityType: "item_blocks", entityId: block.id, field: "due_time" });
+    } else if (block.due_date && !isValidDateTime(
+      `${block.due_date}${block.due_time ? `T${String(block.due_time).slice(0, 5)}` : ""}`,
+    )) {
+      issues.push({ entityType: "item_blocks", entityId: block.id, field: "due_date" });
+    }
+  });
+  return issues;
+}
+
+async function runtimeChecks(runtime) {
+  if (!runtime) return [];
+  const results = [];
+  const localReady = Boolean(runtime.local);
+  const repositoryReady = Boolean(runtime.repository?.snapshot);
+  results.push(check(
+    "runtime-data-layer",
+    localReady && repositoryReady,
+    "嚴重",
+    "本機資料層尚未完成啟動",
+    localReady && repositoryReady ? "IndexedDB 與中央 Repository 已連線" : "無法讀取本機資料或中央 Repository",
+    "請保留目前頁面並重新載入；若仍發生，請進入安全模式。",
+  ));
+  if (!localReady || !repositoryReady) return results;
+
+  let indexedDbWritable = false;
+  try {
+    const marker = { checkedAt: nowIso(), accountId: runtime.accountId ?? "local" };
+    await runtime.local.putMetadata("healthIndexedDbProbe", marker);
+    const stored = await runtime.local.getMetadata("healthIndexedDbProbe");
+    indexedDbWritable = stored?.checkedAt === marker.checkedAt
+      && stored?.accountId === marker.accountId;
+  } catch {
+    indexedDbWritable = false;
+  }
+  results.push(check(
+    "indexeddb-read-write",
+    indexedDbWritable,
+    "嚴重",
+    "本機資料庫無法安全寫入",
+    indexedDbWritable ? "IndexedDB 實際讀寫探測成功" : "IndexedDB 寫入或讀回探測失敗",
+    "未儲存內容請先保留在畫面；確認 Safari 儲存空間後重試。",
+  ));
+
+  let snapshot = {};
+  try {
+    snapshot = runtime.repository.snapshot();
+  } catch {
+    snapshot = null;
+  }
+  results.push(check(
+    "canonical-snapshot",
+    Boolean(snapshot && typeof snapshot === "object"),
+    "嚴重",
+    "統一資料快照無法讀取",
+    snapshot ? "Schema 3 統一資料可讀取" : "中央 Repository 無法建立安全快照",
+    "請進入安全模式並匯出診斷報告，不要清除本機資料。",
+  ));
+  if (snapshot) {
+    const relationIssues = canonicalRelationIssues(snapshot);
+    results.push(check(
+      "canonical-relations",
+      relationIssues.length === 0,
+      "錯誤",
+      "統一資料中有失去關聯的項目",
+      relationIssues.length ? `${relationIssues.length} 個 Schema 3 關聯需要檢查` : "課程、事項、區塊、提醒與標籤關聯正常",
+      "資料仍保留；請查看問題摘要後修正關聯，不要重建示範資料。",
+    ));
+    const dateIssues = canonicalDateIssues(snapshot);
+    results.push(check(
+      "canonical-dates",
+      dateIssues.length === 0,
+      "錯誤",
+      "統一資料中有無效日期",
+      dateIssues.length ? `${dateIssues.length} 個日期或時間組合不合法` : "Schema 3 日期與時間關係正常",
+      "開啟相關項目重新確認日期；Flowday 不會自行猜測日期。",
+    ));
+  }
+
+  let migration = runtime.schema3Migration ?? null;
+  try {
+    migration ??= await runtime.local.getMetadata("schema3EntityMigration");
+  } catch {
+    migration = null;
+  }
+  results.push(check(
+    "schema3-migration",
+    migration?.ok === true,
+    "嚴重",
+    "統一資料遷移尚未完整通過",
+    migration?.ok === true
+      ? "Schema 3 migration 與驗證已完成"
+      : migration?.reason || migration?.error || "找不到已通過的 migration 紀錄",
+    "保留舊資料與 lastKnownGood；請在安全模式重新檢查，不要刪除舊資料。",
+  ));
+
+  let outbox = [];
+  let conflicts = [];
+  try {
+    [outbox, conflicts] = await Promise.all([
+      runtime.local.listOutbox(),
+      runtime.local.listConflicts(),
+    ]);
+  } catch {
+    results.push(check(
+      "sync-queue-readable",
+      false,
+      "嚴重",
+      "同步佇列無法讀取",
+      "無法確認待同步操作與衝突",
+      "本機資料仍應保留；請進入安全模式並匯出診斷報告。",
+    ));
+    return results;
+  }
+  results.push(check(
+    "sync-conflicts",
+    conflicts.length === 0,
+    "錯誤",
+    "同步有尚未處理的衝突",
+    conflicts.length ? `${conflicts.length} 項衝突需要選擇版本` : "沒有未處理同步衝突",
+    "前往帳號與同步查看差異；Flowday 不會無聲覆蓋。",
+  ));
+
+  const cloudEnabled = runtime.config?.supabase?.enabled === true;
+  const cloudSchemaVersion = Number(runtime.config?.cloudDbSchema ?? CLOUD_DB_SCHEMA_VERSION) || 1;
+  const cloudTypes = new Set(entityTypesForCloudSchema(cloudSchemaVersion));
+  const pending = outbox.filter((mutation) => mutation.status !== "conflict");
+  const unsupported = pending.filter((mutation) => !cloudTypes.has(mutation.entityType));
+  const reportsSyncedWithPending = runtime.sync?.state?.().status === "synced" && pending.length > 0;
+  results.push(check(
+    "sync-status-consistency",
+    !reportsSyncedWithPending,
+    "錯誤",
+    "同步狀態與待送資料不一致",
+    reportsSyncedWithPending
+      ? `畫面顯示已同步，但仍有 ${pending.length} 項留在 Outbox`
+      : pending.length
+        ? `${pending.length} 項變更正安全等待同步`
+        : "同步狀態與 Outbox 一致",
+    "請勿清除本機資料；使用帳號與同步重新整理狀態。",
+  ));
+  if (cloudEnabled) {
+    results.push(check(
+      "cloud-schema-compatibility",
+      cloudSchemaVersion >= 2 && unsupported.length === 0,
+      "警告",
+      "雲端資料模型尚未完整支援目前版本",
+      unsupported.length
+        ? `${unsupported.length} 項 Schema 3 變更只保存在本機；Cloud Schema ${cloudSchemaVersion}`
+        : `Local Schema ${LOCAL_DB_SCHEMA_VERSION}，Cloud Schema ${cloudSchemaVersion}`,
+      "待 Cloud Schema 2 經 dry-run、RLS 與雙帳號驗證後再啟用；目前資料不會丟失。",
+    ));
+  }
+
+  const needsAuth = cloudEnabled && runtime.offline !== true;
+  const authReady = !needsAuth
+    || (runtime.authState?.status === "authenticated" && Boolean(runtime.accountId));
+  results.push(check(
+    "runtime-auth",
+    authReady,
+    "錯誤",
+    "雲端帳號工作階段不可用",
+    authReady ? "目前帳號模式與環境設定一致" : "Staging 已啟用雲端，但目前沒有可用登入工作階段",
+    "重新登入 Google；本機已保存資料與 Outbox 不會被清除。",
   ));
   return results;
 }
@@ -507,6 +782,7 @@ async function assetChecks(environment = {}) {
 export async function runSystemHealthCheck({
   state = {},
   environment = {},
+  runtime = null,
   report = true,
 } = {}) {
   if (checking) return lastResult ?? {
@@ -519,6 +795,7 @@ export async function runSystemHealthCheck({
   try {
     const checks = [
       ...stateChecks(state),
+      ...await runtimeChecks(runtime),
       ...schoolCalendarChecks(),
       ...browserChecks(environment),
       ...await assetChecks(environment),

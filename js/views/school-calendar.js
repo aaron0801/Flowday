@@ -375,17 +375,19 @@ export function renderSchoolCalendar(root) {
             `))}
           </div>
 
-          <div class="school-calendar-filter-scroll" aria-label="校務行事曆篩選">
-            ${FILTER_OPTIONS.filter(([value]) => COMMON_FILTERS.has(value)).map(([value, label]) => raw(html`
-              <button
-                class="filter-chip ${ui.filter === value ? "is-active" : ""}"
-                type="button"
-                data-school-filter="${value}"
-                aria-pressed="${ui.filter === value ? "true" : "false"}"
-              >
-                ${label}
-              </button>
-            `))}
+          <div class="school-calendar-filter-strip" data-school-filter-strip>
+            <div class="school-calendar-filter-scroll" aria-label="校務行事曆篩選" data-school-filter-scroll>
+              ${FILTER_OPTIONS.filter(([value]) => COMMON_FILTERS.has(value)).map(([value, label]) => raw(html`
+                <button
+                  class="filter-chip ${ui.filter === value ? "is-active" : ""}"
+                  type="button"
+                  data-school-filter="${value}"
+                  aria-pressed="${ui.filter === value ? "true" : "false"}"
+                >
+                  ${label}
+                </button>
+              `))}
+            </div>
           </div>
         </div>
 
@@ -399,6 +401,16 @@ export function renderSchoolCalendar(root) {
 }
 
 function bindSchoolCalendar(root) {
+  const filterStrip = qs("[data-school-filter-strip]", root);
+  const filterScroll = qs("[data-school-filter-scroll]", root);
+  const updateFilterScrollHint = () => {
+    if (!filterStrip || !filterScroll) return;
+    const maximum = Math.max(0, filterScroll.scrollWidth - filterScroll.clientWidth);
+    filterStrip.classList.toggle("has-left-overflow", filterScroll.scrollLeft > 2);
+    filterStrip.classList.toggle("has-right-overflow", filterScroll.scrollLeft < maximum - 2);
+  };
+  filterScroll?.addEventListener("scroll", updateFilterScrollHint, { passive: true });
+  requestAnimationFrame(updateFilterScrollHint);
   qs("[data-school-calendar-search]", root)?.addEventListener("input", (event) => {
     setSchoolCalendarUi({ searchQuery: event.currentTarget.value });
     renderResults(root);

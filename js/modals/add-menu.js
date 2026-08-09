@@ -3,6 +3,7 @@ import { updateUi } from "../state.js";
 import { closeSheet, openSheet } from "./sheet.js";
 import { openAssignmentForm } from "./assignment-form.js";
 import { openCourseForm } from "./course-form.js";
+import { openQuickAdd } from "./quick-add.js";
 
 export function openAddMenu({ onCourseSaved = null } = {}) {
   const sheet = openSheet({
@@ -10,6 +11,10 @@ export function openAddMenu({ onCourseSaved = null } = {}) {
     initialFocus: "title",
     body: `
       <div class="add-menu-list">
+        <button class="add-menu-row" type="button" data-add-kind="quick">
+          <strong>快速新增</strong>
+          <span>用一句話建立作業、考試或提醒</span>
+        </button>
         <button class="add-menu-row" type="button" data-add-kind="paste">
           <strong>快速貼上作業</strong>
           <span>貼上老師公告，再逐欄確認</span>
@@ -24,6 +29,10 @@ export function openAddMenu({ onCourseSaved = null } = {}) {
         </button>
       </div>
     `,
+  });
+
+  sheet.querySelector("[data-add-kind='quick']").addEventListener("click", () => {
+    closeSheet(() => openQuickAdd());
   });
 
   sheet.querySelector("[data-add-kind='paste']").addEventListener("click", () => {

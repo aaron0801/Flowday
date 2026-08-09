@@ -9,6 +9,7 @@ import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 function syncLabel(status) {
   return {
     idle: "等待同步",
+    "waiting-sync": "等待雲端支援",
     syncing: "同步中",
     synced: "已同步",
     offline: "離線",
@@ -25,13 +26,14 @@ function maskedEmail(email = "") {
   return `${name.slice(0, 2)}${name.length > 2 ? "•••" : ""}@${domain}`;
 }
 
-export async function renderAccountSync(root) {
+export async function renderAccountSync(root, { signal = null } = {}) {
   const runtime = flowdayRuntime();
   const [outbox, conflicts, account] = await Promise.all([
     runtime?.local?.listOutbox?.() ?? [],
     runtime?.local?.listConflicts?.() ?? [],
     runtime?.local?.getAccount?.() ?? null,
   ]);
+  if (signal?.aborted) return;
   const syncState = runtime?.sync?.state?.() ?? { status: runtime?.offline ? "offline" : "idle" };
   const user = runtime?.authState?.user;
   const avatar = safeExternalUrl(user?.user_metadata?.avatar_url);
@@ -90,9 +92,11 @@ export async function renderAccountSync(root) {
       timeoutMs: 20_000,
       execute: () => runtime.sync?.sync("manual"),
     }));
-    showToast(operation.ok && operation.value?.ok
+    showToast(operation.ok && operation.value?.fullySynced
       ? "同步已完成"
-      : "目前無法完成同步，本機資料仍安全保留");
+      : operation.ok && operation.value?.ok
+        ? `仍有 ${operation.value.pending ?? outbox.length} 項安全保留在這台裝置，等待雲端支援`
+        : "目前無法完成同步，本機資料仍安全保留");
     await renderAccountSync(root);
   });
   qs("[data-sign-out]", root)?.addEventListener("click", () => openConfirm({

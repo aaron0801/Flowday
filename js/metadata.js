@@ -1,10 +1,10 @@
 import { PARSER_VERSION } from "./parser/parser-version.js";
 
 export const APP_METADATA = Object.freeze({
-  appVersion: "0.3.0",
-  buildId: "20260727-001",
+  appVersion: "0.4.0",
+  buildId: "20260809-001",
   gitCommit: "development",
-  serviceWorkerCache: "flowday-local-shell-v18",
+  serviceWorkerCache: "flowday-local-shell-v19",
   parserVersion: PARSER_VERSION,
   preferenceSchemaVersion: 1,
   diagnosticsSchemaVersion: 1,

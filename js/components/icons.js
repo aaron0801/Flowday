@@ -23,6 +23,7 @@ const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M9 2h6M12 5V2M12 9v4l3 2"/>',
 };
 
 export function icon(name, label = "") {

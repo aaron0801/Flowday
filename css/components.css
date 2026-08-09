@@ -426,7 +426,7 @@
 .segmented label {
   position: relative;
   display: grid;
-  min-height: 2.5rem;
+  min-height: var(--touch-target);
   place-items: center;
   border-radius: 0.625rem;
   color: var(--color-text-secondary);
@@ -639,6 +639,10 @@
 
 .sheet-header h2 {
   text-align: center;
+}
+
+.sheet-header h2[tabindex="-1"]:focus {
+  outline: none;
 }
 
 .sheet-body {

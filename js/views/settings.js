@@ -10,9 +10,10 @@ import {
 import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { runOperation, runStateTransaction } from "../diagnostics/operations.js";
 import { buildDiagnosticReport } from "../diagnostics/report.js";
-import { APP_METADATA, shortGitCommit } from "../metadata.js?v=18";
+import { APP_METADATA, shortGitCommit } from "../metadata.js?v=19";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import {
   AUDIENCE_LABELS,
   CATEGORY_LABELS,
@@ -365,7 +366,7 @@ function bindSettings(root) {
     const button = event.currentTarget;
     button.disabled = true;
     button.textContent = "檢查中…";
-    await runSystemHealthCheck({ state: getState() });
+    await runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() });
     showToast("系統檢查已完成");
     renderSettings(root);
   });

@@ -9,6 +9,7 @@ import {
   diagnosticReportText,
 } from "../diagnostics/report.js";
 import { getState } from "../state.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { formatDateTime } from "../utils/date.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
@@ -37,9 +38,10 @@ function downloadReport(report) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function renderDiagnosticInfo(root) {
+export async function renderDiagnosticInfo(root, { signal = null } = {}) {
   const state = getState();
   const runtimeSnapshot = await buildRuntimeDiagnosticSnapshot();
+  if (signal?.aborted) return;
   const info = buildDiagnosticInfo({
     state,
     route: window.location.hash,
@@ -166,7 +168,7 @@ export async function renderDiagnosticInfo(root) {
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     button.textContent = "檢查中…";
-    await runSystemHealthCheck({ state: getState() });
+    await runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() });
     showToast("系統檢查已完成");
     renderDiagnosticInfo(root);
   });

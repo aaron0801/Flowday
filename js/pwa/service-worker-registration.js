@@ -56,11 +56,27 @@ function promptServiceWorkerUpdate(worker) {
         const button = event.currentTarget;
         button.disabled = true;
         button.textContent = "同步中…";
-        const runtime = flowdayRuntime();
-        if (runtime?.sync) await runtime.sync.sync("app-update");
-        const latest = await pendingUpdateBlockers();
-        if (latest.hasUnsavedGuard || latest.outbox || latest.conflicts) {
-          button.textContent = "尚未可更新";
+        const readiness = await prepareServiceWorkerUpdate();
+        if (!readiness.safe && readiness.error) {
+          button.disabled = false;
+          button.textContent = "同步並更新";
+          reportIssue({
+            type: "app-update-sync-failed",
+            location: "Flowday 更新",
+            blockedAction: "同步資料並套用新版本",
+            reason: readiness.reason === "sync-failed"
+              ? "更新前的資料同步沒有完成"
+              : "更新前的資料安全檢查沒有完成",
+            recommendation: "目前版本與本機資料仍保留；恢復網路後可再次更新。",
+            error: readiness.error,
+            technicalSummary: readiness.error?.message,
+          });
+          showToast("同步尚未完成，已保留目前版本");
+          return;
+        }
+        if (!readiness.safe) {
+          button.disabled = false;
+          button.textContent = "同步並更新";
           showToast("資料尚未安全同步，已保留目前版本");
           return;
         }
@@ -68,6 +84,27 @@ function promptServiceWorkerUpdate(worker) {
       });
     },
   });
+}
+
+async function prepareServiceWorkerUpdate({
+  runtime = flowdayRuntime(),
+  readBlockers = pendingUpdateBlockers,
+} = {}) {
+  try {
+    if (runtime?.sync) await runtime.sync.sync("app-update");
+  } catch (error) {
+    return { safe: false, reason: "sync-failed", error };
+  }
+  try {
+    const blockers = await readBlockers();
+    return {
+      safe: !blockers.hasUnsavedGuard && !blockers.outbox && !blockers.conflicts,
+      reason: "blockers",
+      blockers,
+    };
+  } catch (error) {
+    return { safe: false, reason: "readiness-failed", error };
+  }
 }
 
 async function registerServiceWorker() {
@@ -127,3 +164,5 @@ export function initializeServiceWorkerRegistration() {
     }, { once: true });
   }
 }
+
+export { prepareServiceWorkerUpdate };

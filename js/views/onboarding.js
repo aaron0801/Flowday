@@ -1,5 +1,6 @@
 import { migrateLegacyData } from "../data/legacy-migration.js";
 import { installDemoData } from "../data/demo-seed.js";
+import { migrateSchema3EntitiesFromRuntime } from "../platform/runtime.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 
 function existingTaskData(runtime) {
@@ -37,6 +38,20 @@ export async function needsFirstUseOnboarding(runtime) {
     ?.list("user_preferences")
     ?.[0]?.values?.onboardingComplete;
   return local?.completedAt == null && cloudPreference !== true;
+}
+
+export async function installFirstUseDemoData(runtime) {
+  if (!runtime?.repository || !runtime?.local) {
+    throw new Error("Flowday 尚未準備好，無法載入示範資料");
+  }
+  const seed = await installDemoData(runtime.repository);
+  const migration = await migrateSchema3EntitiesFromRuntime(runtime);
+  if (!migration.ok) {
+    const error = new Error("示範資料已安全保留，但尚未完成統一資料整理");
+    error.cause = migration.error ?? migration.verification ?? migration;
+    throw error;
+  }
+  return { seed, migration };
 }
 
 function renderProfileSetup(root, {
@@ -104,7 +119,7 @@ function renderProfileSetup(root, {
     submit.textContent = dataChoice === "demo" ? "正在安全載入示範資料…" : "正在準備 Flowday…";
     error.hidden = true;
     try {
-      if (dataChoice === "demo") await installDemoData(runtime.repository);
+      if (dataChoice === "demo") await installFirstUseDemoData(runtime);
       await saveFirstUsePreferences(runtime, {
         displayName: data.get("displayName"),
         dataChoice,

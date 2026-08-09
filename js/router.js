@@ -226,13 +226,20 @@ export function fallbackRoute(routeName = currentRoute().name) {
   if (routeName === "notifications") return "/settings/notifications";
   if (routeName.startsWith("settings-")) return "/settings";
   if (routeName.startsWith("school-calendar-")) return "/school-calendar";
-  if (routeName === "assignment-edit") {
+  if (["assignment-edit", "project-editor"].includes(routeName)) {
     const assignmentId = currentRoute().id;
     return assignmentId ? `/assignments/${assignmentId}` : "/assignments";
   }
   if (routeName === "assignment-detail") return "/assignments";
   if (routeName === "completed-assignments") return "/assignments";
+  if (routeName === "course-schedule") {
+    const courseId = currentRoute().id;
+    return courseId ? `/courses/${courseId}` : "/courses";
+  }
   if (routeName === "course-detail") return "/courses";
+  if (["exam-new", "exam-edit", "exam-detail"].includes(routeName)) return "/exams";
+  if (["calendar-item-new", "calendar-item-edit"].includes(routeName)) return "/calendar";
+  if (routeName === "semesters") return "/more";
   return "/";
 }
 

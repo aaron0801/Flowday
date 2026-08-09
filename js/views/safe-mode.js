@@ -4,6 +4,7 @@ import { runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { buildDiagnosticReport } from "../diagnostics/report.js";
 import { leaveSafeMode, renderMinimalSafeModeFallback, safeModeState } from "../diagnostics/safe-mode.js";
 import { closeAllOverlays, navigate } from "../router.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import {
   getState,
   resetAssignmentListFilters,
@@ -82,7 +83,7 @@ export function renderSafeMode(root) {
       const button = event.currentTarget;
       button.disabled = true;
       button.textContent = "檢查中…";
-      await runSystemHealthCheck({ state: getState() });
+      await runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() });
       button.disabled = false;
       button.textContent = "重新執行系統檢查";
       showToast("系統檢查已完成");

@@ -96,7 +96,7 @@ body.is-auth-gate .bottom-nav {
   left: 0;
   display: grid;
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding:
     0 max(var(--space-2), env(safe-area-inset-right))
     env(safe-area-inset-bottom)
@@ -114,7 +114,7 @@ body.is-auth-gate .bottom-nav {
   justify-items: center;
   gap: 0.15rem;
   color: var(--color-text-tertiary);
-  font-size: 0.6875rem;
+  font-size: var(--text-label);
   font-weight: 650;
   transition: color var(--duration-fast), opacity var(--duration-fast);
 }

@@ -16,8 +16,12 @@ export function renderLogin(root, {
   onGoogle,
   onOffline,
   cachedAccounts = [],
+  googleLabel = "使用 Google 繼續",
 } = {}) {
-  const offlineAvailable = authState?.status === "offline-available" && cachedAccounts.length > 0;
+  const googleAvailable = typeof onGoogle === "function";
+  const offlineAvailable = authState?.status === "offline-available"
+    && cachedAccounts.some((account) => account?.hasCompleteCache === true)
+    && typeof onOffline === "function";
   root.replaceChildren();
   root.insertAdjacentHTML("beforeend", html`
     <main class="auth-page page" aria-labelledby="flowday-login-title">
@@ -29,9 +33,13 @@ export function renderLogin(root, {
           <p>登入後，資料會先保存在這台裝置，再安全同步到你的 Flowday 帳號。</p>
         </div>
         ${errorPanel(authState?.error)}
-        <button class="button primary auth-google-button" type="button" data-auth-google>
-          使用 Google 繼續
-        </button>
+        ${googleAvailable
+          ? raw(html`
+              <button class="button primary auth-google-button" type="button" data-auth-google>
+                ${googleLabel}
+              </button>
+            `)
+          : raw('<p class="auth-offline-note" role="status">登入服務尚未準備好，請重新開啟 Flowday。</p>')}
         ${offlineAvailable
           ? raw(html`
               <button class="button secondary" type="button" data-auth-offline>
@@ -50,6 +58,10 @@ export function renderLogin(root, {
       </section>
     </main>
   `);
-  qs("[data-auth-google]", root)?.addEventListener("click", onGoogle);
-  qs("[data-auth-offline]", root)?.addEventListener("click", onOffline);
+  if (googleAvailable) {
+    qs("[data-auth-google]", root)?.addEventListener("click", onGoogle);
+  }
+  if (offlineAvailable) {
+    qs("[data-auth-offline]", root)?.addEventListener("click", onOffline);
+  }
 }

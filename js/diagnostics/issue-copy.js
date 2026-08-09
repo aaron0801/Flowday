@@ -151,6 +151,14 @@ const ISSUE_TEMPLATES = Object.freeze({
     recommendation: "保持網路連線並重新開啟 Flowday；完整 PWA 測試需要 HTTPS。",
     severity: "警告",
   },
+  "bootstrap-failed": {
+    title: "Flowday 無法完成啟動",
+    location: "Flowday 啟動",
+    blockedAction: "開啟帳號與本機資料",
+    reason: "登入或本機資料層沒有完成初始化",
+    recommendation: "重新嘗試登入；若這台裝置已有完整資料，也可以離線進入。",
+    severity: "嚴重",
+  },
   "school-calendar-import": {
     title: "校務行事曆無法載入",
     location: "校務行事曆",

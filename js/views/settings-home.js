@@ -1,6 +1,6 @@
 import { icon } from "../components/icons.js";
 import { pageHeader } from "../components/ui.js";
-import { APP_METADATA } from "../metadata.js?v=18";
+import { APP_METADATA } from "../metadata.js?v=19";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { getSchoolCalendarState } from "../school-calendar/store.js";
 import { getState } from "../state.js";

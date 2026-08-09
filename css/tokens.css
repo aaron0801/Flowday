@@ -6,6 +6,7 @@
   --color-surface: #ffffff;
   --color-surface-secondary: #f9f9fb;
   --color-surface-raised: #ffffff;
+  --color-surface-elevated: var(--color-surface-raised);
   --color-floating: #ffffff;
   --color-text: #1d1d1f;
   --color-text-secondary: #6e6e73;
@@ -47,6 +48,7 @@
   --text-secondary: 0.9375rem;
   --text-small: 0.875rem;
   --text-label: 0.75rem;
+  --text-caption: var(--text-label);
   --text-numeric: 1.0625rem;
 
   --space-1: 0.25rem;
@@ -75,4 +77,35 @@
   --duration-page: 210ms;
   --duration-sheet: 240ms;
   --shadow-float: 0 12px 36px rgb(0 0 0 / 12%);
+  --shadow-subtle: 0 1px 3px rgb(0 0 0 / 10%);
+}
+
+:root[data-font-size="large"] {
+  font-size: 112.5%;
+}
+
+:root[data-font-size="extra-large"] {
+  font-size: 125%;
+}
+
+:root[data-course-color-mode="high-contrast"] {
+  --course-blue: #005bbf;
+  --course-green: #08783d;
+  --course-purple: #6842ba;
+  --course-orange: #ad4f00;
+  --course-pink: #a93b68;
+  --course-cyan: #007180;
+  --course-yellow: #855f00;
+  --course-gray: #55555c;
+}
+
+:root[data-course-color-mode="monochrome"] {
+  --course-blue: var(--color-primary);
+  --course-green: var(--color-primary);
+  --course-purple: var(--color-primary);
+  --course-orange: var(--color-primary);
+  --course-pink: var(--color-primary);
+  --course-cyan: var(--color-primary);
+  --course-yellow: var(--color-primary);
+  --course-gray: var(--color-primary);
 }

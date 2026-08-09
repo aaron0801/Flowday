@@ -7,6 +7,12 @@ import {
   inspectBackup,
   restoreBeforeImport,
 } from "../data/backup.js";
+import {
+  buildFlowdayCsv,
+  buildFlowdayIcs,
+  buildReadableSemesterSummary,
+  flowdayIcsEventCount,
+} from "../data/export-formats.js";
 import { flowdayRuntime, hydrateLegacyStateFromRuntime } from "../platform/runtime.js";
 import { navigate } from "../router.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
@@ -14,6 +20,16 @@ import { html, qs, raw, setHTML } from "../utils/dom.js";
 
 function downloadJson(value, filename) {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadText(value, filename, type = "text/plain;charset=utf-8") {
+  const blob = new Blob([value], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -35,7 +51,7 @@ async function exportBackup() {
     checksum: backup.checksum,
   });
   downloadJson(backup, `flowday-backup-${backup.exportedAt.slice(0, 10)}.json`);
-  showToast("加密驗證碼已寫入備份；OAuth Session 不在檔案中");
+  showToast("完整性校驗碼已寫入備份；OAuth Session 不在檔案中");
 }
 
 function openImportPreview(root, inspection) {
@@ -109,14 +125,16 @@ async function inspectImportFile(input, root) {
   }
 }
 
-export async function renderDataManagement(root) {
+export async function renderDataManagement(root, { signal = null } = {}) {
   const runtime = flowdayRuntime();
-  const [lastBackup, lastSync, restorePoint, trash] = await Promise.all([
+  const [lastBackup, lastSync, restorePoint, trash, outbox] = await Promise.all([
     runtime.local.getMetadata("lastBackup"),
     runtime.local.getMetadata("lastSuccessfulSync"),
     runtime.local.getMetadata("lastKnownGood"),
     runtime.local.listTrash(),
+    runtime.local.listOutbox(),
   ]);
+  if (signal?.aborted) return;
   setHTML(root, html`
     <div class="page settings-subpage data-management-page">
       ${backHeader("資料、備份與垃圾桶", "/settings")}
@@ -129,9 +147,19 @@ export async function renderDataManagement(root) {
           <button class="settings-action" type="button" data-import-backup>
             <span>匯入備份</span><span>›</span>
           </button>
+          <button class="settings-action" type="button" data-export-csv>
+            <span>匯出 CSV</span><span>›</span>
+          </button>
+          <button class="settings-action" type="button" data-export-summary>
+            <span>匯出可讀學期摘要</span><span>›</span>
+          </button>
+          <button class="settings-action" type="button" data-export-ics>
+            <span>匯出有日期項目（ICS）</span><span>›</span>
+          </button>
           <input class="sr-only" type="file" accept="application/json,.json" data-import-file />
           <div class="settings-row"><span>最近備份</span><span>${formatTimestamp(lastBackup?.at)}</span></div>
           <div class="settings-row"><span>最近成功同步</span><span>${formatTimestamp(lastSync?.at)}</span></div>
+          <div class="settings-row"><span>本機待同步</span><strong>${outbox.filter((item) => item.status !== "conflict").length} 項</strong></div>
         </div>
       </section>
       <section class="page-section">
@@ -165,6 +193,38 @@ export async function renderDataManagement(root) {
       });
       if (!result.ok) showToast("備份尚未匯出，本機資料未受影響");
     }));
+  qs("[data-export-csv]", root).addEventListener("click", () => {
+    const date = new Date().toISOString().slice(0, 10);
+    downloadText(
+      buildFlowdayCsv(runtime.repository.snapshot()),
+      `flowday-data-${date}.csv`,
+      "text/csv;charset=utf-8",
+    );
+    showToast("CSV 已匯出；不包含 OAuth Session 或登入憑證");
+  });
+  qs("[data-export-summary]", root).addEventListener("click", () => {
+    const date = new Date().toISOString().slice(0, 10);
+    downloadText(
+      buildReadableSemesterSummary(runtime.repository.snapshot()),
+      `flowday-semester-summary-${date}.txt`,
+    );
+    showToast("可讀學期摘要已匯出");
+  });
+  qs("[data-export-ics]", root).addEventListener("click", () => {
+    const snapshot = runtime.repository.snapshot();
+    const count = flowdayIcsEventCount(snapshot);
+    if (!count) {
+      showToast("目前沒有可匯出的日期項目");
+      return;
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    downloadText(
+      buildFlowdayIcs(snapshot),
+      `flowday-calendar-${date}.ics`,
+      "text/calendar;charset=utf-8",
+    );
+    showToast(`已匯出 ${count} 項；再次匯入行事曆前請先確認是否重複`);
+  });
   const file = qs("[data-import-file]", root);
   qs("[data-import-backup]", root).addEventListener("click", () => file.click());
   file.addEventListener("change", () => inspectImportFile(file, root));

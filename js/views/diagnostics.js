@@ -11,6 +11,7 @@ import {
 } from "../diagnostics/diagnostics.js";
 import { runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { openConfirm } from "../modals/sheet.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { navigate, previousRoute } from "../router.js";
 import { getState } from "../state.js";
 import { formatDateTime } from "../utils/date.js";
@@ -185,7 +186,7 @@ export function renderDiagnostics(root) {
     const button = event.currentTarget;
     button.disabled = true;
     button.textContent = "檢查中…";
-    await runSystemHealthCheck({ state: getState() });
+    await runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() });
     showToast("系統檢查已完成");
     renderDiagnostics(root);
   });

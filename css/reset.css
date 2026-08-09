@@ -43,6 +43,9 @@ select {
 
 button {
   border: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 a {
