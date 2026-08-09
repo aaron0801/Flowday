@@ -10,6 +10,7 @@ import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { openRescheduleSheet } from "../modals/reschedule.js";
+import { openBatchAssignmentActions } from "../modals/assignment-actions.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { runOperation } from "../diagnostics/operations.js";
@@ -361,12 +362,23 @@ export function renderAssignments(root) {
           <div data-active-filter-row ${state.activeAdvancedFilters.length ? "" : raw("hidden")}>
             ${activeFilterMarkup(state)}
           </div>
-          ${completedCount
+          ${state.assignments.length || completedCount
             ? raw(html`
-                <div class="completed-inline-row">
-                  <button class="completed-inline-entry" type="button" data-action="view-completed">
-                    已完成 ${completedCount} <span aria-hidden="true">›</span>
-                  </button>
+                <div class="completed-inline-row assignment-secondary-actions">
+                  ${state.assignments.length
+                    ? raw(html`
+                        <button class="text-button assignment-select-button" type="button" data-action="batch-assignments" aria-label="選取多份作業進行批次操作">
+                          選取多份
+                        </button>
+                      `)
+                    : ""}
+                  ${completedCount
+                    ? raw(html`
+                        <button class="completed-inline-entry" type="button" data-action="view-completed">
+                          已完成 ${completedCount} <span aria-hidden="true">›</span>
+                        </button>
+                      `)
+                    : ""}
                 </div>
               `)
             : ""}
@@ -460,6 +472,12 @@ function bindAssignments(root) {
     navigate("/assignments/completed"),
   );
   qs("[data-action='sort-assignments']", root).addEventListener("click", () => openSortSheet(root));
+  qs("[data-action='batch-assignments']", root)?.addEventListener("click", () =>
+    openBatchAssignmentActions({
+      assignments: selectAssignmentList().assignments,
+      onChanged: () => updateAssignmentPage(root),
+    }),
+  );
   qs("[data-action='toggle-assignment-view']", root).addEventListener("click", () =>
     toggleAssignmentViewMode(root),
   );

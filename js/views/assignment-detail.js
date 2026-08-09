@@ -10,10 +10,10 @@ import {
   statusLabel,
 } from "../components/ui.js";
 import { guardEntity, runOperation } from "../diagnostics/operations.js";
+import { reportIssue } from "../diagnostics/diagnostics.js";
 import {
   addToToday,
   completeAssignment,
-  deleteAssignment,
   removeDeliverable,
   reopenAssignment,
   setNextTask,
@@ -21,10 +21,28 @@ import {
   toggleSubtask,
 } from "../data/durable-actions.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
+import { openAssignmentActions } from "../modals/assignment-actions.js";
 import { openTaskActions } from "../modals/task-actions.js";
 import { navigate } from "../router.js";
-import { getAssignment, getCourse } from "../state.js";
-import { formatDateTime, isToday, isTomorrow, remainingLabel } from "../utils/date.js";
+import {
+  buildDeliveryShareText,
+  generateSubmissionFilename,
+  groupDetailsForDisplay,
+  pendingDeliverables,
+} from "../assignments/delivery-domain.js";
+import { attachmentDisplayMeta } from "../assignments/attachment-domain.js";
+import { flowdayRuntime } from "../platform/runtime.js";
+import {
+  selectNextActionableProjectTask,
+  selectProjectProgress,
+  selectProjectTaskState,
+} from "../projects/project-domain.js";
+import {
+  loadProjectStructure,
+  setProjectTaskCompleted,
+} from "../projects/project-service.js";
+import { getAssignment, getCourse, getState } from "../state.js";
+import { formatDateTime, formatLocalDate, isToday, isTomorrow, remainingLabel } from "../utils/date.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 
 function listMarkup(items, fallback) {
@@ -97,6 +115,184 @@ function deliveryRowsMarkup(items, assignment) {
   `);
 }
 
+function estimatedTimeLabel(minutes) {
+  const value = Number(minutes);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const hours = Math.floor(value / 60);
+  const remainder = value % 60;
+  if (!hours) return `${remainder} 分鐘`;
+  return `${hours} 小時${remainder ? ` ${remainder} 分鐘` : ""}`;
+}
+
+function assignmentDeliveryMarkup(assignment) {
+  const submissionHref = safeExternalUrl(assignment.submissionUrl);
+  const group = groupDetailsForDisplay(assignment.groupDetails);
+  const sharedLink = group.sharedLinks[0];
+  const sharedHref = safeExternalUrl(sharedLink?.url);
+  const groupMeeting = group.meetingDate
+    ? `${formatLocalDate(group.meetingDate)}${group.meetingTime ? ` ${group.meetingTime}` : ""}`
+    : "";
+  const hasDeliveryMetadata = Boolean(
+    assignment.assignmentType
+    || assignment.suggestedStartDate
+    || assignment.actualStartDate
+    || assignment.estimatedMinutes
+    || assignment.submissionPlatform
+    || submissionHref
+    || assignment.deliverySpecification
+    || assignment.filenameRule
+    || assignment.penaltyRule
+    || assignment.isGroupAssignment,
+  );
+  return raw(html`
+    <section class="page-section assignment-delivery-section">
+      <div class="section-heading">
+        <h2>交付與繳交</h2>
+        <button class="text-button" type="button" data-action="edit-delivery-settings">編輯</button>
+      </div>
+      ${hasDeliveryMetadata
+        ? raw(html`
+            <dl class="assignment-delivery-facts card">
+              ${assignment.assignmentType ? raw(html`<div><dt>作業類型</dt><dd>${assignment.assignmentType}</dd></div>`) : ""}
+              ${assignment.suggestedStartDate ? raw(html`<div><dt>建議開始</dt><dd>${formatLocalDate(assignment.suggestedStartDate)}</dd></div>`) : ""}
+              ${assignment.actualStartDate ? raw(html`<div><dt>實際開始</dt><dd>${formatLocalDate(assignment.actualStartDate)}</dd></div>`) : ""}
+              ${assignment.estimatedMinutes ? raw(html`<div><dt>預估時間</dt><dd>${estimatedTimeLabel(assignment.estimatedMinutes)}</dd></div>`) : ""}
+              ${assignment.submissionPlatform || submissionHref
+                ? raw(html`
+                    <div>
+                      <dt>繳交方式</dt>
+                      <dd>
+                        ${submissionHref
+                          ? raw(html`<a href="${submissionHref}" target="_blank" rel="noopener noreferrer">${assignment.submissionPlatform || "開啟上傳平台"} ${raw(icon("external"))}</a>`)
+                          : assignment.submissionPlatform}
+                      </dd>
+                    </div>
+                  `)
+                : ""}
+              ${assignment.deliverySpecification ? raw(html`<div><dt>交付規格</dt><dd>${assignment.deliverySpecification}</dd></div>`) : ""}
+              ${assignment.filenameRule
+                ? raw(html`
+                    <div>
+                      <dt>檔名規則</dt>
+                      <dd><code>${assignment.filenameRule}</code></dd>
+                    </div>
+                  `)
+                : ""}
+              ${assignment.penaltyRule ? raw(html`<div><dt>扣分規則</dt><dd>${assignment.penaltyRule}</dd></div>`) : ""}
+            </dl>
+            ${assignment.filenameRule
+              ? raw(html`<button class="button secondary full" type="button" data-action="generate-filename">產生並複製檔名</button>`)
+              : ""}
+          `)
+        : raw(html`<p class="section-empty">尚未設定交付規格、上傳平台或檔名規則。</p>`)}
+      ${assignment.isGroupAssignment
+        ? raw(html`
+            <div class="assignment-group-summary card">
+              <div class="section-heading compact-heading">
+                <h3>${group.teamName || "小組作業"}</h3>
+                <span class="status-badge neutral">非即時協作</span>
+              </div>
+              ${assignment.internalDueDate
+                ? raw(html`<p><strong>組內截止</strong><span>${formatLocalDate(assignment.internalDueDate)}${assignment.internalDueTime ? ` ${assignment.internalDueTime}` : ""}</span></p>`)
+                : ""}
+              ${group.members.length
+                ? raw(html`<p><strong>組員</strong><span>${group.members.map((member) => member.name).join("、")}</span></p>`)
+                : ""}
+              ${group.divisionOfWork ? raw(html`<p><strong>分工</strong><span>${group.divisionOfWork}</span></p>`) : ""}
+              ${groupMeeting ? raw(html`<p><strong>下次會議</strong><span>${groupMeeting}</span></p>`) : ""}
+              ${sharedHref
+                ? raw(html`<a class="assignment-group-link" href="${sharedHref}" target="_blank" rel="noopener noreferrer">${sharedLink.label} ${raw(icon("external"))}</a>`)
+                : ""}
+              <p class="prototype-note">子任務負責人請在「專案與子任務」中管理；Flowday 不會把這張卡宣稱為即時共同編輯。</p>
+              <button class="button secondary full" type="button" data-action="share-group-card">預覽唯讀分享卡</button>
+            </div>
+          `)
+        : ""}
+    </section>
+  `);
+}
+
+function projectSectionMarkup(structure) {
+  const progress = selectProjectProgress(structure);
+  const taskByStage = new Map(structure.stages.map((stage) => [stage.thing.id, []]));
+  const ungrouped = [];
+  structure.tasks.forEach((task) => {
+    if (taskByStage.has(task.stage_id)) taskByStage.get(task.stage_id).push(task);
+    else ungrouped.push(task);
+  });
+  const groupMarkup = (title, tasks, stage = null) => raw(html`
+    <details class="project-stage-disclosure" ${stage?.thing.status === "completed" ? "" : raw("open")}>
+      <summary>
+        <span>${title}</span>
+        <span>${tasks.filter((task) => task.completed).length}/${tasks.length}</span>
+      </summary>
+      <div class="project-task-list">
+        ${tasks.length ? tasks.map((task) => {
+          const taskState = selectProjectTaskState(structure, task.id);
+          const blocked = !task.completed && taskState.state === "blocked";
+          return raw(html`
+            <label class="project-task-row ${task.completed ? "is-completed" : ""} ${blocked ? "is-blocked" : ""}">
+              <input
+                type="checkbox"
+                data-project-task-check="${task.id}"
+                ${task.completed ? raw("checked") : ""}
+                ${blocked ? raw("disabled") : ""}
+                aria-label="${task.completed ? "恢復" : "完成"}${task.content}"
+              />
+              <span>
+                <strong>${task.content}</strong>
+                <small>${[
+                  blocked ? "等待前置任務" : task.completed ? "已完成" : "可開始",
+                  task.due_date ? `截止 ${formatLocalDate(task.due_date)}${task.due_time ? ` ${task.due_time}` : ""}` : "",
+                  task.estimated_minutes ? `預估 ${task.estimated_minutes} 分鐘` : "",
+                  task.assignee ? `負責：${task.assignee}` : "",
+                ].filter(Boolean).join("・")}</small>
+              </span>
+            </label>
+          `);
+        }) : raw(html`<p class="section-empty">這個階段尚未加入子任務。</p>`)}
+      </div>
+    </details>
+  `);
+  return raw(html`
+    <section class="page-section project-detail-section">
+      <div class="section-heading">
+        <h2>專案進度</h2>
+        <span class="section-count">${progress.percent == null ? "未設定" : `${progress.percent}%`}</span>
+      </div>
+      <div class="project-progress-summary card">
+        <strong>${progress.completed}/${progress.total} 項完成</strong>
+        <span>${progress.estimatedMinutes ? `總預估 ${progress.estimatedMinutes} 分鐘` : "可在專案規劃加入估時"}</span>
+      </div>
+      <div class="project-stage-list">
+        ${structure.stages.map((stage) => groupMarkup(stage.thing.title, taskByStage.get(stage.thing.id), stage))}
+        ${ungrouped.length ? groupMarkup("未分階段", ungrouped) : ""}
+      </div>
+    </section>
+  `);
+}
+
+function projectStructureFor(assignmentId) {
+  const repository = flowdayRuntime()?.repository;
+  if (!repository) return null;
+  try {
+    return loadProjectStructure(repository, assignmentId);
+  } catch (error) {
+    reportIssue({
+      type: "project-structure-invalid",
+      title: "專案規劃目前無法顯示",
+      location: "作業 → 詳情 → 專案進度",
+      blockedAction: "顯示專案階段與下一個可執行任務",
+      reason: "專案階段、子任務或依賴關係的資料不一致",
+      recommendation: "原作業內容仍保留；請開啟專案規劃檢查依賴關係，或到問題中心查看詳情。",
+      severity: "錯誤",
+      assignmentId,
+      error,
+    });
+    return null;
+  }
+}
+
 export function renderAssignmentDetail(root, assignmentId) {
   const assignment = getAssignment(assignmentId);
   if (!guardEntity(assignment, {
@@ -116,9 +312,37 @@ export function renderAssignmentDetail(root, assignmentId) {
   }
 
   const course = getCourse(assignment.courseId);
-  const nextStep =
+  const projectStructure = projectStructureFor(assignment.id);
+  const projectMode = Boolean(projectStructure && (
+    projectStructure.stages.length
+    || projectStructure.tasks.some((task) => (
+      task.stage_id
+      || task.dependency_ids.length
+      || task.assignee
+      || task.estimated_minutes
+      || task.due_date
+    ))
+  ));
+  const projectNextTask = projectMode
+    ? selectNextActionableProjectTask(projectStructure)
+    : null;
+  const legacyNextStep =
     assignment.subtasks.find((task) => task.id === assignment.nextStepId && !task.done) ??
     assignment.subtasks.find((task) => !task.done);
+  const nextStep = projectMode
+    ? projectNextTask
+      ? {
+        id: projectNextTask.id,
+        title: projectNextTask.content,
+        done: projectNextTask.completed,
+        scheduledDate: projectNextTask.scheduled_date,
+        projectTask: true,
+      }
+      : null
+    : legacyNextStep;
+  const projectTasksWaiting = projectMode
+    && projectStructure.tasks.some((task) => !task.completed)
+    && !projectNextTask;
   setHTML(
     root,
     html`
@@ -151,6 +375,11 @@ export function renderAssignmentDetail(root, assignmentId) {
           </div>
         </section>
 
+        <button class="completed-assignments-entry project-plan-entry" type="button" data-action="open-project-plan">
+          <span>${projectMode ? "管理專案階段與依賴" : "建立專案規劃"}</span>
+          <span>${projectMode ? `${projectStructure.stages.length} 階段` : "適合大型作業"}&nbsp; ›</span>
+        </button>
+
         <section class="page-section">
           <div class="section-heading"><h2>下一步</h2></div>
           ${nextStep
@@ -162,17 +391,19 @@ export function renderAssignmentDetail(root, assignmentId) {
                   </div>
                   <div class="compact-actions">
                     <button class="button primary" type="button" data-action="complete-next">完成</button>
-                    <button class="button secondary" type="button" data-action="change-next">更換</button>
+                    <button class="button secondary" type="button" data-action="${nextStep.projectTask ? "change-project-next" : "change-next"}">${nextStep.projectTask ? "調整計畫" : "更換"}</button>
                     <button class="button ghost" type="button" data-action="add-next-today" ${isToday(nextStep.scheduledDate) ? raw("disabled") : ""}>
                       ${isToday(nextStep.scheduledDate) ? "已加入今天" : "加入今天"}
                     </button>
                   </div>
                 </div>
               `)
-            : raw(html`<p class="section-empty">所有製作步驟都已完成，可以檢查交付清單。</p>`)}
+            : projectTasksWaiting
+              ? raw(html`<p class="section-empty">目前子任務仍在等待前置項目，請到專案規劃檢查依賴關係。</p>`)
+              : raw(html`<p class="section-empty">所有製作步驟都已完成，可以檢查交付清單。</p>`)}
         </section>
 
-        <section class="page-section">
+        ${projectMode ? projectSectionMarkup(projectStructure) : raw(html`<section class="page-section">
           <div class="section-heading">
             <h2>製作進度</h2>
             <span class="section-count">${assignment.subtasks.filter((task) => task.done).length}/${assignment.subtasks.length}</span>
@@ -198,9 +429,11 @@ export function renderAssignmentDetail(root, assignmentId) {
                   : ""}
               `)
             : raw(html`<p class="section-empty">尚未建立製作步驟，可從編輯作業加入。</p>`)}
-        </section>
+        </section>`)}
 
-        <section class="page-section">
+        ${assignmentDeliveryMarkup(assignment)}
+
+        <section class="page-section assignment-deliverables-section">
           <div class="section-heading">
             <h2>交付清單</h2>
             <span class="section-count">${assignment.deliverables.filter((item) => item.done).length}/${assignment.deliverables.length}</span>
@@ -226,6 +459,13 @@ export function renderAssignmentDetail(root, assignmentId) {
                   : ""}
               `)
             : raw(html`<p class="section-empty">尚未設定交付內容。</p>`)}
+          ${assignment.status !== "已完成"
+            ? raw(html`
+                <button class="button secondary full assignment-complete-button" type="button" data-action="complete-assignment">
+                  標記整份作業完成
+                </button>
+              `)
+            : ""}
         </section>
 
         <details class="detail-disclosure">
@@ -246,6 +486,26 @@ export function renderAssignmentDetail(root, assignmentId) {
                   <div class="resource-list">
                     ${assignment.resources.map((resource) => {
                       const href = safeExternalUrl(resource.url);
+                      if (resource.kind === "attachment") {
+                        const content = raw(html`
+                          <span class="resource-copy">
+                            <strong>${resource.title}</strong>
+                            <small>${attachmentDisplayMeta(resource)}</small>
+                          </span>
+                          ${href ? raw(icon("external")) : ""}
+                        `);
+                        return href
+                          ? raw(html`
+                              <a class="attachment-resource" href="${href}" target="_blank" rel="noopener noreferrer">
+                                ${content}
+                              </a>
+                            `)
+                          : raw(html`
+                              <div class="attachment-resource" aria-label="${resource.title}，${attachmentDisplayMeta(resource)}，僅保存檔案資訊">
+                                ${content}
+                              </div>
+                            `);
+                      }
                       return href
                         ? raw(html`
                             <a href="${href}" target="_blank" rel="noopener noreferrer">
@@ -282,10 +542,10 @@ export function renderAssignmentDetail(root, assignmentId) {
       </div>
     `,
   );
-  bindDetail(root, assignment, nextStep);
+  bindDetail(root, assignment, nextStep, projectMode);
 }
 
-function bindDetail(root, assignment, nextStep) {
+function bindDetail(root, assignment, nextStep, projectMode) {
   const rerender = () => renderAssignmentDetail(root, assignment.id);
   const operate = (key, label, blockedAction, execute) => runOperation({
     key,
@@ -299,13 +559,34 @@ function bindDetail(root, assignment, nextStep) {
   qs("[data-action='assignment-menu']", root).addEventListener("click", () =>
     openAssignmentMenu(assignment.id),
   );
+  qs("[data-action='open-project-plan']", root)?.addEventListener("click", () =>
+    navigate(`/assignments/${assignment.id}/project`),
+  );
+  qs("[data-action='edit-delivery-settings']", root)?.addEventListener("click", () =>
+    navigate(`/assignments/${assignment.id}/edit`),
+  );
+  qs("[data-action='generate-filename']", root)?.addEventListener("click", () =>
+    openFilenameGenerator(assignment),
+  );
+  qs("[data-action='share-group-card']", root)?.addEventListener("click", () =>
+    openGroupSharePreview(assignment),
+  );
+  qs("[data-action='complete-assignment']", root)?.addEventListener("click", () =>
+    requestAssignmentCompletion(assignment.id, root),
+  );
   qs("[data-action='complete-next']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
     const result = await operate(
       `task:complete:${assignment.id}:${nextStep.id}`,
       "完成下一步",
       `完成「${nextStep.title}」`,
-      () => toggleSubtask(assignment.id, nextStep.id, true),
+      () => nextStep.projectTask
+        ? setProjectTaskCompleted(flowdayRuntime().repository, {
+            projectThingId: assignment.id,
+            taskId: nextStep.id,
+            completed: true,
+          })
+        : toggleSubtask(assignment.id, nextStep.id, true),
     );
     if (!result.ok) return;
     rerender();
@@ -316,7 +597,13 @@ function bindDetail(root, assignment, nextStep) {
           `task:undo:${assignment.id}:${nextStep.id}`,
           "復原下一步",
           `復原「${nextStep.title}」`,
-          () => toggleSubtask(assignment.id, nextStep.id, false),
+          () => nextStep.projectTask
+            ? setProjectTaskCompleted(flowdayRuntime().repository, {
+                projectThingId: assignment.id,
+                taskId: nextStep.id,
+                completed: false,
+              })
+            : toggleSubtask(assignment.id, nextStep.id, false),
         );
         rerender();
       },
@@ -325,6 +612,9 @@ function bindDetail(root, assignment, nextStep) {
   });
   qs("[data-action='change-next']", root)?.addEventListener("click", () =>
     openNextStepSheet(assignment.id, rerender),
+  );
+  qs("[data-action='change-project-next']", root)?.addEventListener("click", () =>
+    navigate(`/assignments/${assignment.id}/project`),
   );
   qs("[data-action='add-next-today']", root)?.addEventListener("click", async () => {
     if (!nextStep) return;
@@ -353,6 +643,26 @@ function bindDetail(root, assignment, nextStep) {
       rerender();
       showToast(input.checked ? "子任務已完成" : "子任務已恢復");
       if (input.checked) offerAssignmentCompletion(assignment.id, root);
+    });
+  });
+  if (projectMode) root.querySelectorAll("[data-project-task-check]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const result = await operate(
+        `project-task:toggle:${assignment.id}:${input.dataset.projectTaskCheck}`,
+        input.checked ? "完成專案子任務" : "恢復專案子任務",
+        input.checked ? "完成專案子任務" : "恢復專案子任務",
+        () => setProjectTaskCompleted(flowdayRuntime().repository, {
+          projectThingId: assignment.id,
+          taskId: input.dataset.projectTaskCheck,
+          completed: input.checked,
+        }),
+      );
+      if (!result.ok || !result.value?.ok) {
+        input.checked = !input.checked;
+        return;
+      }
+      rerender();
+      showToast(input.checked ? "專案子任務已完成" : "專案子任務已恢復");
     });
   });
   root.querySelectorAll("[data-check-type='delivery']").forEach((input) => {
@@ -385,85 +695,36 @@ function bindDetail(root, assignment, nextStep) {
 }
 
 function openAssignmentMenu(assignmentId) {
-  const assignment = getAssignment(assignmentId);
-  if (!assignment) return;
-  const sheet = openSheet({
-    title: "作業操作",
-    body: html`
-      <div class="option-list">
-        <button class="option-row" type="button" data-assignment-action="edit">編輯作業</button>
-        <button class="option-row" type="button" data-assignment-action="${assignment.status === "已完成" ? "reopen" : "complete"}">
-          ${assignment.status === "已完成" ? "重新開啟" : "標記完成"}
-        </button>
-        <button class="option-row danger-text" type="button" data-assignment-action="delete">刪除作業</button>
-      </div>
-    `,
-  });
-  sheet.querySelectorAll("[data-assignment-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const action = button.dataset.assignmentAction;
-      if (action === "edit") {
-        closeSheet(() => navigate(`/assignments/${assignmentId}/edit`));
-      } else if (action === "complete") {
-        closeSheet(() => {
-          openConfirm({
-            title: `將「${assignment.title}」標記完成？`,
-            message: "作業會移到已完成作業；製作步驟與交付項目會保留。",
-            confirmLabel: "標記完成",
-            onConfirm: async () => {
-              const result = await assignmentOperation(
-                assignment,
-                `assignment:complete:${assignmentId}`,
-                "標記作業完成",
-                "將整份作業標記完成",
-                () => completeAssignment(assignmentId),
-              );
-              if (!result.ok) return;
-              renderAssignmentDetail(qs("#app"), assignmentId);
-              showToast("作業已移到已完成作業", {
-                actionLabel: "復原",
-                onAction: async () => {
-                  await assignmentOperation(
-                    assignment,
-                    `assignment:reopen:${assignmentId}`,
-                    "重新開啟作業",
-                    "復原完成狀態",
-                    () => reopenAssignment(assignmentId),
-                  );
-                  renderAssignmentDetail(qs("#app"), assignmentId);
-                },
-              });
-            },
-          });
-        });
-      } else if (action === "reopen") {
-        closeSheet(async () => {
-          const result = await assignmentOperation(
-            assignment,
-            `assignment:reopen:${assignmentId}`,
-            "重新開啟作業",
-            "重新開啟作業",
-            () => reopenAssignment(assignmentId),
-          );
-          if (!result.ok) return;
-          renderAssignmentDetail(qs("#app"), assignmentId);
-          showToast("作業已重新開啟");
-        });
-      } else if (action === "delete") {
-        closeSheet(() => confirmDeleteAssignment(assignment));
-      }
-    });
+  return openAssignmentActions({
+    assignmentId,
+    onChanged: () => {
+      const app = qs("#app");
+      const current = getAssignment(assignmentId);
+      if (app && current) renderAssignmentDetail(app, assignmentId);
+      else navigate("/assignments", { replace: true });
+    },
   });
 }
 
 function offerAssignmentCompletion(assignmentId, root) {
   const assignment = getAssignment(assignmentId);
   if (!assignment || assignment.status === "已完成" || assignment.actualProgress !== 100) return;
+  requestAssignmentCompletion(assignmentId, root);
+}
+
+function requestAssignmentCompletion(assignmentId, root) {
+  const assignment = getAssignment(assignmentId);
+  if (!assignment || assignment.status === "已完成") return;
+  const incomplete = pendingDeliverables(assignment);
   openConfirm({
-    title: "所有項目都已完成",
-    message: `要將「${assignment.title}」標記為已完成嗎？`,
-    confirmLabel: "標記完成",
-    cancelLabel: "稍後再說",
+    title: incomplete.length
+      ? `仍有 ${incomplete.length} 項交付未完成`
+      : "將整份作業標記完成？",
+    message: incomplete.length
+      ? `「${incomplete.slice(0, 3).map((item) => item.title).join("、")}」${incomplete.length > 3 ? "等項目" : ""}尚未備妥。Flowday 只會提示，不會阻止你確認完成「${assignment.title}」。`
+      : `「${assignment.title}」會移到已完成作業，之後仍可重新開啟。`,
+    confirmLabel: incomplete.length ? "確認仍要完成" : "標記完成",
+    cancelLabel: incomplete.length ? "返回檢查" : "稍後再說",
     onConfirm: async () => {
       const result = await assignmentOperation(
         assignment,
@@ -491,25 +752,136 @@ function offerAssignmentCompletion(assignmentId, root) {
   });
 }
 
-function confirmDeleteAssignment(assignment) {
-  openConfirm({
-    title: `刪除「${assignment.title}」？`,
-    message: "這份作業的子任務與交付項目也會一併刪除。",
-    confirmLabel: "刪除作業",
-    danger: true,
-    onConfirm: async () => {
-      const result = await assignmentOperation(
-        assignment,
-        `assignment:delete:${assignment.id}`,
-        "刪除作業",
-        "將作業移到垃圾桶",
-        () => deleteAssignment(assignment.id),
-      );
-      if (result.ok) {
-        navigate("/assignments", { replace: true });
-        showToast("作業已移到垃圾桶");
-      }
-    },
+function selectForManualCopy(textarea, message = "請長按已選取的文字並選擇複製") {
+  textarea.focus();
+  textarea.select();
+  showToast(message);
+}
+
+async function copyPreviewText({ text, textarea, operationKey, label, location }) {
+  if (!navigator.clipboard?.writeText) {
+    selectForManualCopy(textarea);
+    return false;
+  }
+  const result = await runOperation({
+    key: operationKey,
+    label,
+    location,
+    blockedAction: "複製文字",
+    reason: "瀏覽器目前不允許 Flowday 寫入剪貼簿",
+    recommendation: "文字已保留在畫面；請長按已選取的文字並選擇複製。",
+    timeoutMs: 5_000,
+    routeSensitive: false,
+    execute: () => navigator.clipboard.writeText(text),
+  });
+  if (!result.ok) {
+    selectForManualCopy(textarea, "無法自動複製，已替你選取文字");
+    return false;
+  }
+  showToast("已複製");
+  return true;
+}
+
+function openFilenameGenerator(assignment) {
+  const defaultName = getState().preferences.displayName ?? "";
+  const sheet = openSheet({
+    title: "產生繳交檔名",
+    body: html`
+      <p class="prototype-note">依老師的規則在這台裝置產生檔名；學號與姓名不會寫入作業公告或分享內容。</p>
+      <div class="form-grid filename-generator-form">
+        <label class="field">
+          <span class="field-label">學號</span>
+          <input data-filename-student-id autocomplete="off" maxlength="40" placeholder="例如：4A0C0001" />
+        </label>
+        <label class="field">
+          <span class="field-label">姓名</span>
+          <input data-filename-student-name autocomplete="name" maxlength="60" value="${defaultName}" />
+        </label>
+        <label class="field">
+          <span class="field-label">副檔名（規則未包含時才加入）</span>
+          <input data-filename-extension autocomplete="off" maxlength="12" placeholder="例如：pdf" />
+        </label>
+        <label class="field">
+          <span class="field-label">產生結果</span>
+          <textarea class="share-preview-text" readonly data-filename-output aria-label="產生的安全檔名"></textarea>
+        </label>
+      </div>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-filename-close>關閉</button>
+      <button class="button primary" type="button" data-filename-copy>複製檔名</button>
+    `,
+  });
+  const layer = sheet.parentElement;
+  const output = qs("[data-filename-output]", sheet);
+  const update = () => {
+    output.value = generateSubmissionFilename({
+      template: assignment.filenameRule,
+      studentId: qs("[data-filename-student-id]", sheet).value,
+      studentName: qs("[data-filename-student-name]", sheet).value,
+      assignmentTitle: assignment.title,
+      extension: qs("[data-filename-extension]", sheet).value,
+    });
+  };
+  sheet.querySelectorAll("input").forEach((input) => input.addEventListener("input", update));
+  update();
+  qs("[data-filename-close]", layer).addEventListener("click", () => closeSheet());
+  qs("[data-filename-copy]", layer).addEventListener("click", () => copyPreviewText({
+    text: output.value,
+    textarea: output,
+    operationKey: `assignment:filename-copy:${assignment.id}`,
+    label: "複製繳交檔名",
+    location: `作業 → ${assignment.title} → 檔名產生器`,
+  }));
+}
+
+function openGroupSharePreview(assignment) {
+  const shareText = buildDeliveryShareText({
+    assignment,
+    courseName: getCourse(assignment.courseId)?.name ?? "",
+  });
+  const canShare = typeof navigator.share === "function";
+  const sheet = openSheet({
+    title: "唯讀分享卡",
+    body: html`
+      <p class="prototype-note">只包含作業名稱、截止、交付規格、分工與你明確加入的共用網址；不包含帳號、公告原文、老師資訊或其他作業。</p>
+      <textarea class="share-preview-text assignment-group-share-preview" readonly data-group-share-text aria-label="即將分享的小組作業資料">${shareText}</textarea>
+    `,
+    footer: html`
+      <button class="button secondary" type="button" data-group-share-copy>複製文字</button>
+      ${canShare ? raw(html`<button class="button primary" type="button" data-group-native-share>開啟分享</button>`) : ""}
+    `,
+  });
+  const layer = sheet.parentElement;
+  const textarea = qs("[data-group-share-text]", sheet);
+  qs("[data-group-share-copy]", layer).addEventListener("click", () => copyPreviewText({
+    text: shareText,
+    textarea,
+    operationKey: `assignment:group-share-copy:${assignment.id}`,
+    label: "複製小組分享卡",
+    location: `作業 → ${assignment.title} → 唯讀分享卡`,
+  }));
+  qs("[data-group-native-share]", layer)?.addEventListener("click", async () => {
+    const result = await runOperation({
+      key: `assignment:group-share:${assignment.id}`,
+      label: "開啟系統分享",
+      location: `作業 → ${assignment.title} → 唯讀分享卡`,
+      blockedAction: "開啟分享選單",
+      reason: "系統分享目前無法使用",
+      recommendation: "分享內容仍保留；可改用複製文字。",
+      timeoutMs: 10_000,
+      routeSensitive: false,
+      execute: async () => {
+        try {
+          await navigator.share({ title: assignment.title, text: shareText });
+          return true;
+        } catch (error) {
+          if (error?.name === "AbortError") return false;
+          throw error;
+        }
+      },
+    });
+    if (result.ok && result.value) showToast("已交給系統分享");
   });
 }
 

@@ -241,7 +241,7 @@ function openCourseSort(root) {
     body: html`
       <div class="option-list" role="listbox" aria-label="課程排序">
         ${options.map((option) => raw(html`
-          <button class="option-row" type="button" data-course-sort="${option}" aria-selected="${option === current}">
+          <button class="option-row" type="button" role="option" data-course-sort="${option}" aria-selected="${option === current}">
             <span>${option}</span>
             <span class="option-check">${option === current ? "✓" : ""}</span>
           </button>

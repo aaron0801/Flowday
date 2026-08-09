@@ -2,7 +2,7 @@ import { initialAssignments, initialCourses, initialSettings } from "./mock-data
 import { runStateTransaction } from "./diagnostics/operations.js";
 import { combineDateTime, dueLabel, getDayDistance, localDateKey, todayKey } from "./utils/date.js";
 import { uid } from "./utils/dom.js";
-import { loadPreferences, savePreferences } from "./utils/preferences.js";
+import { loadPreferences, normalizePreferences, savePreferences } from "./utils/preferences.js";
 
 const clone = (value) => structuredClone(value);
 const listeners = new Set();
@@ -38,7 +38,10 @@ function defaultAssignmentListUi(preferences) {
 }
 
 function normalizeAssignmentData(courses, assignments, preferences = initialSettings) {
-  const normalizedPreferences = { ...clone(initialSettings), ...clone(preferences) };
+  const normalizedPreferences = {
+    ...clone(initialSettings),
+    ...normalizePreferences({ ...clone(initialSettings), ...clone(preferences) }),
+  };
   const normalized = {
     courses: clone(courses),
     assignments: [],
@@ -127,8 +130,11 @@ let state = clone(initialSnapshot);
 export function hydrateDurableState(input = {}) {
   const preferences = {
     ...clone(initialSettings),
-    ...loadPreferences(),
-    ...clone(input.preferences ?? {}),
+    ...normalizePreferences({
+      ...clone(initialSettings),
+      ...loadPreferences(),
+      ...clone(input.preferences ?? {}),
+    }),
   };
   state = {
     courses: clone(input.courses ?? []),
@@ -1251,7 +1257,10 @@ export function importSnapshot(snapshot) {
       if (Array.isArray(snapshot.tasks)) {
         const preferences = {
           ...clone(initialSettings),
-          ...(snapshot.preferences ?? snapshot.settings ?? {}),
+          ...normalizePreferences({
+            ...clone(initialSettings),
+            ...(snapshot.preferences ?? snapshot.settings ?? {}),
+          }),
         };
         state = {
           ...clone(initialSnapshot),

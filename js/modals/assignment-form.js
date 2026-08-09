@@ -28,6 +28,7 @@ export function openAssignmentForm({
   }
 
   const { courses } = getState();
+  const defaultDeadline = getState().preferences.defaultDeadline ?? "23:59";
   let selectedCourseId = preselectedCourseId || courses[0]?.id || "";
   let dirty = false;
   let submitting = false;
@@ -106,6 +107,7 @@ export function openAssignmentForm({
     const hasDate = Boolean(dueDateInput.value);
     dueTimeInput.disabled = !hasDate;
     if (!hasDate) dueTimeInput.value = "";
+    else if (!dueTimeInput.value && defaultDeadline) dueTimeInput.value = defaultDeadline;
     dueTimeInput.dispatchEvent(new Event("input", { bubbles: false }));
   };
   dueDateInput.addEventListener("change", syncTimeAvailability);

@@ -4,13 +4,20 @@ import {
   assignmentCard,
   checkMarkup,
   courseStyle,
-  emptyState,
   progressMarkup,
 } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
+import { openCommandCenter } from "../modals/command-center.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { runOperation } from "../diagnostics/operations.js";
+import { reportIssue } from "../diagnostics/diagnostics.js";
+import {
+  agendaRuntimeSnapshot,
+  updateAgendaRouteState,
+} from "../agenda/runtime.js";
+import { buildHomeDashboard } from "../home/dashboard-model.js";
+import { createPreclassService } from "../courses/preclass-service.js";
 import {
   completeAssignment,
   reopenAssignment,
@@ -35,14 +42,119 @@ import {
 } from "../state.js";
 import {
   dueLabel,
+  formatLocalDate,
   getDayDistance,
   greeting,
   todayHeading,
   todayKey,
   tomorrowKey,
 } from "../utils/date.js";
-import { html, qs, raw, setHTML } from "../utils/dom.js";
+import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { setAssignmentFilter } from "./assignments.js";
+
+let lastPreclassFailure = "";
+
+function readPreclassCard() {
+  const repository = flowdayRuntime()?.repository;
+  if (!repository?.ready) return null;
+  try {
+    const card = createPreclassService(repository).preclassCard({ lookaheadDays: 14 });
+    lastPreclassFailure = "";
+    return card;
+  } catch (error) {
+    const signature = String(error?.message ?? error);
+    if (signature !== lastPreclassFailure) {
+      lastPreclassFailure = signature;
+      reportIssue({
+        type: "preclass-card",
+        title: "首頁暫時無法顯示課前準備",
+        location: "首頁 → 下一堂課",
+        blockedAction: "查看下一堂課與攜帶物品",
+        reason: "課表或課前準備資料目前無法安全整理",
+        recommendation: "作業與課程資料仍安全保留；可先到課表查看，稍後再回首頁。",
+        severity: "警告",
+        error,
+        technicalSummary: signature,
+      });
+    }
+    return null;
+  }
+}
+
+function preclassDateLabel(card) {
+  const date = formatLocalDate(card.date, { weekday: "short" });
+  const time = [card.startTime, card.endTime].filter(Boolean).join("－");
+  return [date, time].filter(Boolean).join("・");
+}
+
+export function preclassCardMarkup(card) {
+  if (!card) return "";
+  const onlineUrl = safeExternalUrl(card.onlineUrl);
+  const unfinished = card.assignments.slice(0, 2);
+  return html`
+    <section class="page-section home-preclass-section" aria-labelledby="home-preclass-heading">
+      <div class="section-heading">
+        <h2 id="home-preclass-heading">下一堂課</h2>
+        <a class="text-button" href="#/timetable">查看課表</a>
+      </div>
+      <article class="home-preclass-card card" style="${courseStyle({ color: card.courseColor })}">
+        <div class="home-preclass-head">
+          <div class="home-preclass-title">
+            <span class="course-dot" aria-hidden="true"></span>
+            <div>
+              <strong>${card.courseName || "未命名課程"}</strong>
+              <span>${preclassDateLabel(card)}</span>
+            </div>
+          </div>
+          ${card.changed ? raw(html`<span class="status-badge warning">本次有異動</span>`) : ""}
+        </div>
+        <div class="home-preclass-facts" aria-label="上課資訊">
+          <span>${card.room || "教室未設定"}</span>
+          <span>${card.teacher || "老師未設定"}</span>
+        </div>
+        ${card.carryItems.length
+          ? raw(html`
+              <div class="home-preclass-group">
+                <h3>今日需攜帶</h3>
+                <div class="home-preclass-checklist">
+                  ${card.carryItems.map((item) => raw(html`
+                    <label class="home-preclass-check-row">
+                      <input
+                        type="checkbox"
+                        data-preclass-carry="${item.sourceItemId}"
+                        ${item.completed ? raw("checked") : ""}
+                      />
+                      <span>${item.content}</span>
+                    </label>
+                  `))}
+                </div>
+              </div>
+            `)
+          : ""}
+        ${unfinished.length
+          ? raw(html`
+              <div class="home-preclass-group">
+                <h3>這門課尚未完成</h3>
+                ${unfinished.map((assignment) => raw(html`
+                  <a class="home-preclass-assignment" href="#/assignments/${assignment.id}">
+                    <span>${assignment.title}</span>
+                    <small>${assignment.remainingTaskCount} 個步驟待處理</small>
+                  </a>
+                `))}
+              </div>
+            `)
+          : ""}
+        <div class="home-preclass-actions">
+          <a class="button secondary" href="#/courses/${card.courseId}">課程內容</a>
+          ${onlineUrl
+            ? raw(html`<a class="button secondary" href="${onlineUrl}" target="_blank" rel="noopener noreferrer">開啟課程網址</a>`)
+            : ""}
+        </div>
+      </article>
+    </section>
+  `;
+}
 
 function renderFocusCard(assignment) {
   const course = getCourse(assignment.courseId);
@@ -82,17 +194,107 @@ function todayTasks() {
   return selectTasksForDate(todayKey());
 }
 
+function renderHomeBrief(dashboard) {
+  const { summary } = dashboard;
+  const facts = [
+    summary.courseCount ? `${summary.courseCount} 堂課` : "",
+    summary.pendingTodayCount ? `${summary.pendingTodayCount} 件待處理` : "",
+    summary.dueTodayCount ? `${summary.dueTodayCount} 件今天到期` : "",
+    summary.overdueCount ? `${summary.overdueCount} 件逾期` : "",
+    summary.busiestDate
+      ? `本週最忙 ${formatLocalDate(summary.busiestDate, { weekday: "short" })}`
+      : "",
+  ].filter(Boolean);
+  return raw(html`
+    <section class="home-brief" aria-labelledby="home-brief-heading">
+      <div class="home-brief-summary">
+        <h2 id="home-brief-heading">今日摘要</h2>
+        <p>${facts.length ? facts.join("・") : "今天目前沒有必須處理的事項"}</p>
+      </div>
+      <p class="home-assistant-copy">
+        <span aria-hidden="true">Flowday</span>
+        ${dashboard.assistant}
+      </p>
+    </section>
+  `);
+}
+
+function renderHomeQuickActions() {
+  return raw(html`
+    <nav class="home-quick-actions" aria-label="首頁快速操作">
+      <button type="button" data-action="add-assignment">新增</button>
+      <a href="#/quick-paste">快速貼上</a>
+      <a href="#/inbox">收件匣</a>
+      <a href="#/today-plan">加入今天</a>
+    </nav>
+  `);
+}
+
+function renderCommandEntry() {
+  return raw(html`
+    <button class="home-command-entry" type="button" data-action="open-command-center">
+      <span aria-hidden="true">${raw(icon("search"))}</span>
+      <span>
+        <strong>搜尋或快速切換</strong>
+        <small>作業、課程、考試、校務與智慧視圖</small>
+      </span>
+      <span aria-hidden="true">›</span>
+    </button>
+  `);
+}
+
+function renderCompactPrompt({ title, description, actionLabel, action }) {
+  return raw(html`
+    <div class="home-compact-prompt" role="status">
+      <span class="home-compact-prompt-copy">
+        <strong>${title}</strong>
+        <small>${description}</small>
+      </span>
+      <button class="text-button" type="button" data-action="${action}">
+        ${actionLabel}
+      </button>
+    </div>
+  `);
+}
+
+function renderAgendaRows(items) {
+  return raw(html`
+    <div class="home-agenda-list">
+      ${items.map((item) => {
+        const content = raw(html`
+          <span class="home-agenda-main">
+            <strong>${item.title}</strong>
+            <small>${item.courseName || item.categoryLabel || "事項"}</small>
+          </span>
+          <span class="home-agenda-meta">
+            ${item.startTime || item.statusLabel}
+          </span>
+        `);
+        return item.route
+          ? raw(html`
+              <a
+                class="home-agenda-row"
+                href="#${item.route}"
+                aria-label="${item.accessibilityLabel}"
+              >${content}</a>
+            `)
+          : raw(html`<div class="home-agenda-row">${content}</div>`);
+      })}
+    </div>
+  `);
+}
+
 function renderScheduledTasks(
   tasks,
   emptyTitle = "今天沒有安排任務",
   { completedControl = false, showCompleted = false } = {},
 ) {
   if (!tasks.length) {
-    return emptyState({
+    return renderCompactPrompt({
       title: emptyTitle,
-      description: "可以休息，或從即將到期的作業中選一項開始。",
-      actionLabel: "查看即將到期",
-      action: "scroll-upcoming",
+      description: "可從作業中挑一項排入今天。",
+      actionLabel: "安排",
+      action: "view-today-plan",
     });
   }
 
@@ -192,11 +394,42 @@ function renderSchoolCalendarReminders() {
 
 export function renderHome(root) {
   const { assignments, preferences, ui } = getState();
+  const modules = {
+    brief: true,
+    preclass: true,
+    focus: true,
+    today: true,
+    tomorrow: true,
+    schoolReminders: true,
+    overdue: true,
+    upcoming: true,
+    weekImportant: true,
+    ...(preferences.homeModules ?? {}),
+  };
   const active = assignments.filter((assignment) => assignment.status !== "已完成");
+  const dashboard = buildHomeDashboard(agendaRuntimeSnapshot().items);
+  const preclass = modules.preclass ? readPreclassCard() : null;
   const focus = selectFocusAssignment();
   const overdue = active.filter((assignment) => getDayDistance(assignment.dueAt) < 0);
   const today = todayTasks();
   const tomorrow = selectTasksForDate(tomorrowKey());
+  const schoolReminders = modules.schoolReminders ? selectHomeSchoolReminders(3) : [];
+  const importantThisWeek = dashboard.sections.weekImportant
+    .filter((item) => (
+      item.sourceId !== dashboard.focus?.sourceId
+      && !schoolReminders.some((event) => event.id === item.sourceId)
+    ))
+    .slice(0, 3);
+  const allTodayAgenda = dashboard.sections.today
+    .filter((item) => (
+      item.sourceType !== "assignment-task"
+      && item.sourceId !== dashboard.focus?.sourceId
+    ));
+  const todayAgenda = allTodayAgenda.slice(0, 4);
+  const hasUpcomingAssignments = active.some((assignment) => {
+    const distance = getDayDistance(assignment.dueAt);
+    return distance >= 1 && distance <= 7;
+  });
 
   setHTML(
     root,
@@ -216,27 +449,56 @@ export function renderHome(root) {
           </button>
         </header>
 
-        ${focus
-          ? renderFocusCard(focus)
-          : emptyState({
-              title: "目前沒有進行中的作業",
-              description: "新增一份作業，開始安排接下來的進度。",
-              actionLabel: "新增作業",
-              action: "add-assignment",
+        ${renderCommandEntry()}
+
+        ${modules.brief ? renderHomeBrief(dashboard) : ""}
+
+        ${modules.preclass ? raw(preclassCardMarkup(preclass)) : ""}
+
+        ${modules.focus
+          ? focus
+            ? renderFocusCard(focus)
+            : renderCompactPrompt({
+                title: "目前沒有進行中的作業",
+                description: "新增作業，或從現有作業安排下一步。",
+                actionLabel: "新增作業",
+                action: "add-assignment",
+              })
+          : ""}
+
+        ${modules.today ? raw(html`
+          <section class="page-section">
+            <div class="section-heading">
+              <h2>今天</h2>
+              <a class="text-button" href="#/today-plan">安排今天・${today.filter((task) => !task.done).length} 項</a>
+            </div>
+            ${todayAgenda.length
+              ? raw(html`
+                  <div class="home-today-agenda">
+                    <div class="home-today-agenda-heading">
+                      <h3>今日行程</h3>
+                      ${allTodayAgenda.length > todayAgenda.length
+                        ? raw(html`
+                            <button class="text-button" type="button" data-action="view-today-agenda">
+                              查看全部 ${allTodayAgenda.length} 項
+                            </button>
+                          `)
+                        : ""}
+                    </div>
+                    ${renderAgendaRows(todayAgenda)}
+                  </div>
+                `)
+              : ""}
+            ${renderScheduledTasks(today, "今天沒有安排任務", {
+              completedControl: true,
+              showCompleted: ui.home?.showCompleted,
             })}
+          </section>
+        `) : ""}
 
-        <section class="page-section">
-          <div class="section-heading">
-            <h2>今天</h2>
-            <span class="section-count">${today.filter((task) => !task.done).length} 項待完成</span>
-          </div>
-          ${renderScheduledTasks(today, "今天沒有安排任務", {
-            completedControl: true,
-            showCompleted: ui.home?.showCompleted,
-          })}
-        </section>
+        ${renderHomeQuickActions()}
 
-        ${tomorrow.length
+        ${modules.tomorrow && tomorrow.length
           ? raw(html`
               <section class="page-section">
                 <div class="section-heading">
@@ -248,17 +510,21 @@ export function renderHome(root) {
             `)
           : ""}
 
-        <section class="page-section school-reminder-section">
-          <div class="section-heading">
-            <h2>校務提醒</h2>
-            <button class="text-button" type="button" data-action="view-school-calendar">
-              查看全部
-            </button>
-          </div>
-          ${renderSchoolCalendarReminders()}
-        </section>
+        ${modules.schoolReminders && schoolReminders.length
+          ? raw(html`
+              <section class="page-section school-reminder-section">
+                <div class="section-heading">
+                  <h2>校務提醒</h2>
+                  <button class="text-button" type="button" data-action="view-school-calendar">
+                    查看全部
+                  </button>
+                </div>
+                ${renderSchoolCalendarReminders()}
+              </section>
+            `)
+          : ""}
 
-        ${overdue.length
+        ${modules.overdue && overdue.length
           ? raw(html`
               <section class="page-section">
                 <div class="overdue-summary-row card">
@@ -269,21 +535,42 @@ export function renderHome(root) {
             `)
           : ""}
 
-        <section class="page-section" id="upcoming-section">
-          <div class="section-heading">
-            <h2>即將到期</h2>
-          </div>
-          ${renderUpcoming(assignments)}
-        </section>
+        ${modules.upcoming && hasUpcomingAssignments
+          ? raw(html`
+              <section class="page-section" id="upcoming-section">
+                <div class="section-heading">
+                  <h2>即將到期</h2>
+                </div>
+                ${renderUpcoming(assignments)}
+              </section>
+            `)
+          : ""}
+
+        ${modules.weekImportant && importantThisWeek.length
+          ? raw(html`
+              <section class="page-section">
+                <div class="section-heading">
+                  <h2>本週重要事項</h2>
+                  <a class="text-button" href="#/week">查看本週</a>
+                </div>
+                ${renderAgendaRows(importantThisWeek)}
+              </section>
+            `)
+          : ""}
       </div>
     `,
   );
 
-  bindHome(root);
+  bindHome(root, { preclass });
 }
 
-function bindHome(root) {
-  qs("[data-action='add-assignment']", root)?.addEventListener("click", () => openAddMenu());
+function bindHome(root, { preclass = null } = {}) {
+  root.querySelectorAll("[data-action='add-assignment']").forEach((button) => {
+    button.addEventListener("click", () => openAddMenu());
+  });
+  qs("[data-action='open-command-center']", root)?.addEventListener("click", () => {
+    openCommandCenter();
+  });
   qs("[data-action='view-overdue']", root)?.addEventListener("click", () => {
     setAssignmentFilter("已逾期");
     navigate("/assignments");
@@ -291,6 +578,21 @@ function bindHome(root) {
   qs("[data-action='view-all-upcoming']", root)?.addEventListener("click", () =>
     navigate("/assignments"),
   );
+  qs("[data-action='view-assignments']", root)?.addEventListener("click", () =>
+    navigate("/assignments"),
+  );
+  qs("[data-action='view-today-plan']", root)?.addEventListener("click", () =>
+    navigate("/today-plan"),
+  );
+  qs("[data-action='view-today-agenda']", root)?.addEventListener("click", () => {
+    const today = todayKey();
+    updateAgendaRouteState("week", {
+      rangeKey: "today",
+      reference: today,
+      selectedDate: today,
+    });
+    navigate("/week");
+  });
   qs("[data-action='view-school-calendar']", root)?.addEventListener("click", () =>
     navigate("/school-calendar"),
   );
@@ -300,9 +602,6 @@ function bindHome(root) {
       navigate("/school-calendar");
     });
   });
-  qs("[data-action='scroll-upcoming']", root)?.addEventListener("click", () =>
-    qs("#upcoming-section", root)?.scrollIntoView({ behavior: "smooth" }),
-  );
   qs("[data-action='toggle-completed']", root)?.addEventListener("click", () => {
     updateUi("home", { showCompleted: !getState().ui.home?.showCompleted });
     renderHome(root);
@@ -358,6 +657,34 @@ function bindHome(root) {
         },
       });
       if (input.checked) offerCompletionFromHome(input.dataset.assignmentId, root);
+    });
+  });
+
+  root.querySelectorAll("[data-preclass-carry]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      if (!preclass) return;
+      const previous = !input.checked;
+      const service = createPreclassService(flowdayRuntime().repository);
+      const result = await runOperation({
+        key: `preclass:carry:${preclass.occurrenceThingId}:${input.dataset.preclassCarry}`,
+        label: input.checked ? "完成攜帶確認" : "恢復攜帶項目",
+        location: `首頁 → 下一堂課 → ${preclass.courseName}`,
+        blockedAction: input.checked ? "標記攜帶物品已準備" : "恢復攜帶物品",
+        reason: "課前準備狀態目前無法安全寫入本機資料庫",
+        recommendation: "原本清單仍安全保留；請稍後再試。",
+        execute: () => service.setCarryCompleted({
+          itemId: input.dataset.preclassCarry,
+          occurrence: preclass.occurrence,
+          completed: input.checked,
+        }),
+      });
+      if (!result.ok || result.value?.ok === false) {
+        input.checked = previous;
+        showToast("攜帶物品狀態未更新，請稍後再試");
+        return;
+      }
+      showToast(input.checked ? "已標記準備完成" : "已恢復攜帶項目");
+      renderHome(root);
     });
   });
 }

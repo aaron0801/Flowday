@@ -5,6 +5,7 @@ import {
   dismissNotification,
   listNotifications,
   markNotificationRead,
+  notificationTargetRoute,
   snoozeNotification,
 } from "../notifications/service.js";
 import { navigate } from "../router.js";
@@ -80,8 +81,9 @@ export function renderNotifications(root) {
         execute: () => markNotificationRead(id),
       });
       if (!operation.ok) return;
-      if (item.entity_type === "assignments" && item.entity_id) {
-        navigate(`/assignments/${item.entity_id}`);
+      const targetRoute = notificationTargetRoute(item);
+      if (targetRoute) {
+        navigate(targetRoute);
       } else {
         renderNotifications(root);
       }
