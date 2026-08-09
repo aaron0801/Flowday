@@ -54,8 +54,10 @@ export function uid(prefix = "item") {
 }
 
 export function safeExternalUrl(value) {
+  const candidate = String(value ?? "").trim();
+  if (!candidate) return "";
   try {
-    const url = new URL(String(value), "https://flowday.local/");
+    const url = new URL(candidate);
     return ["http:", "https:"].includes(url.protocol) ? url.href : "";
   } catch {
     return "";

@@ -62,6 +62,28 @@ async function noOverflow(page) {
   ).toBeLessThanOrEqual(1);
 }
 
+async function onboardingFieldFits(page) {
+  const geometry = await page.locator(".onboarding-name").evaluate((field) => {
+    const input = field.querySelector("input");
+    const fieldRect = field.getBoundingClientRect();
+    const inputRect = input.getBoundingClientRect();
+    const styles = getComputedStyle(field);
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: document.documentElement.clientWidth,
+      fieldLeft: fieldRect.left,
+      fieldRight: fieldRect.right,
+      inputLeft: inputRect.left,
+      inputRight: inputRect.right,
+      contentLeft: fieldRect.left + Number.parseFloat(styles.paddingLeft),
+      contentRight: fieldRect.right - Number.parseFloat(styles.paddingRight),
+    };
+  });
+  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  expect(geometry.inputLeft).toBeGreaterThanOrEqual(geometry.contentLeft - 1);
+  expect(geometry.inputRight).toBeLessThanOrEqual(geometry.contentRight + 1);
+}
+
 test("作業列表與格狀模式保留排序並可進入詳情", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enterDemo(page, "#/assignments");
@@ -166,10 +188,35 @@ test("帳號、資料、垃圾桶、診斷、離線與錯誤狀態有明確回�
   await page.goto("/#/assignments/not-a-real-id");
   await expect(page.getByText(/這份作業不存在/)).toBeVisible();
   await expect(page.getByRole("link", { name: /返回作業列表/ })).toBeVisible();
+  const onlineOrigin = new URL(page.url()).origin;
+  await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) throw new Error("Service Worker unavailable");
+    await navigator.serviceWorker.ready;
+  });
   await page.context().setOffline(true);
-  await page.goto("/#/settings/account");
+  await page.goto(`${onlineOrigin}/#/settings/account`);
+  expect(new URL(page.url()).origin).toBe(onlineOrigin);
+  expect(page.url()).not.toContain("flowday.local");
+  expect(await page.evaluate(() => performance
+    .getEntriesByType("resource")
+    .some(({ name }) => name.includes("flowday.local")))).toBe(false);
   await expect(page.getByText(/離線|雲端暫時無法使用|等待同步/).first()).toBeVisible();
   await noOverflow(page);
+});
+
+test("320px 大字體 onboarding 欄位在深淺模式都不超出內容寬度", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/#/");
+  await page.waitForLoadState("domcontentloaded");
+  const legacyEmpty = page.getByRole("button", { name: "建立空白帳號" });
+  if (await legacyEmpty.isVisible().catch(() => false)) await legacyEmpty.click();
+  await expect(page.locator(".onboarding-name input")).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 125% !important; }" });
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await onboardingFieldFits(page);
+    await noOverflow(page);
+  }
 });
 
 test("320px 首次使用、大字體與空白帳號選擇不溢位", async ({ page }, testInfo) => {
