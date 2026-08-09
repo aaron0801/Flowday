@@ -1,3 +1,5 @@
+import { MAX_SOURCE_LENGTH } from "./parser-version.js";
+
 export function buildWarnings(assignment, { multiple = false, truncated = false } = {}) {
   const warnings = [...assignment.warnings];
   const add = (code, message, severity = "warning") => {
@@ -5,12 +7,22 @@ export function buildWarnings(assignment, { multiple = false, truncated = false 
   };
   if (!assignment.title.value) add("missing-title", "沒有找到清楚的作業名稱。");
   else if (assignment.title.value.length > 20) add("long-title", "作業名稱較長，建議確認。", "notice");
-  if (!assignment.courseCandidate.value) add("missing-course", "沒有找到課程，請自行選擇。");
+  if (!assignment.courseCandidate.value && assignment.courseCandidate.label) {
+    add(
+      "course-needs-selection",
+      `找到課程名稱「${assignment.courseCandidate.label}」，請確認要連結的課程。`,
+    );
+  } else if (!assignment.courseCandidate.value) {
+    add("missing-course", "沒有找到課程，請自行選擇。");
+  }
   if (!assignment.dueDate.value) add("missing-due-date", "沒有找到截止日期。");
   if (!assignment.deliverables.length) add("unclear-deliverables", "沒有辨識到明確交付項目。", "notice");
   if (assignment.unknown.length) add("unknown-content", "有內容無法可靠分類，請確認。");
   if (multiple) add("multiple-assignments", "內容可能包含多份作業。");
-  if (truncated) add("source-truncated", "內容超過 5000 字，已只整理前 5000 字。");
+  if (truncated) add(
+    "source-truncated",
+    `內容超過 ${MAX_SOURCE_LENGTH} 字，已只整理前 ${MAX_SOURCE_LENGTH} 字。`,
+  );
   return warnings;
 }
 

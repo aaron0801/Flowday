@@ -47,7 +47,18 @@ function deadlineClause(value) {
     || /(?:交|繳|上傳|截止).{0,12}(?:今天|明天|後天|本週|下週|月底|\d{1,4}[年/-]\d{1,2})/.test(value);
 }
 
+function isCorrectionNotice(value) {
+  return /(?:截止|日期).{0,32}(?:更正|改為|改到|延期|延後)/.test(value)
+    || /(?:更正|延期|延後|新的?截止).{0,64}(?:截止|日期|前交|繳交|上傳)/.test(value)
+    || /(?:舊日期|原本|原截止).{0,24}(?:作廢|不算|無效)/.test(value);
+}
+
 export function detectMultipleAssignments(normalized) {
+  // 一則「舊日期 → 新日期」更正公告只是同一份作業，
+  // 不可因為有兩個截止句就拆成兩份作業。
+  if (isCorrectionNotice(normalized.text)) {
+    return { multiple: false, groups: [normalized.text], confidence: "high" };
+  }
   const clauses = normalized.text
     .split(/[\n。；;]/)
     .flatMap((part) => part.split(/[，,](?=(?:本週|這週|下週|下下週|月底|明天|後天|\d{1,4}[/-]\d{1,2}).{0,14}(?:交|繳|上傳))/))

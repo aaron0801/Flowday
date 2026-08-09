@@ -25,6 +25,11 @@ export const CORE_PRODUCTS = [
   "錄音",
   "模型",
   "報告",
+  "期中考",
+  "期末考",
+  "小考",
+  "考試",
+  "測驗",
 ];
 
 export const TASK_MARKERS = [
@@ -54,6 +59,7 @@ export const DELIVERY_MARKERS = [
   "交件",
   "要交",
   "上傳",
+  "交",
 ];
 
 export const REQUIREMENT_MARKERS = [

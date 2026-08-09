@@ -5,11 +5,24 @@ import {
   deleteAssignment,
   updateAssignment,
 } from "../data/durable-actions.js";
+import { normalizeParserContext } from "../data/mappers.js";
+import { executeTransactionPlan } from "../data/transaction-plans.js";
 import { runOperation, withPendingButton } from "../diagnostics/operations.js";
+import { buildInboxCreatePlan } from "../inbox/actions.js";
 import { openCoursePicker } from "../modals/course-picker.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { confidenceLabel } from "../parser/confidence.js";
-import { buildReviewModel, parseAssignmentText } from "../parser/assignment-parser.js";
+import { buildReviewModel } from "../parser/assignment-parser.js";
+import { MAX_SOURCE_LENGTH } from "../parser/parser-version.js";
+import {
+  quickPasteNeedsInbox,
+  quickPasteSummaryHeading,
+} from "../parser/quick-paste-policy.js";
+import {
+  cancelledQuickPasteTask,
+  createQuickPasteParseTask,
+} from "../parser/quick-paste-worker-client.js";
+import { flowdayRuntime } from "../platform/runtime.js";
 import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
 import { getAssignment, getCourse, getState, updateUi } from "../state.js";
 import { formatLocalDate } from "../utils/date.js";
@@ -68,10 +81,99 @@ const INTENT_COPY = {
   update: { label: "補充或更新既有作業", action: "更新作業" },
   postpone: { label: "變更既有作業截止日期", action: "更新截止日期" },
   cancel: { label: "取消既有作業", action: "移至垃圾桶" },
-  "course-notice": { label: "課程通知", action: "仍要建立作業" },
-  "school-notice": { label: "校務通知", action: "仍要建立作業" },
-  unknown: { label: "內容用途需要確認", action: "仍要建立作業" },
+  "course-notice": { label: "課程通知", action: "加入收件匣" },
+  "school-notice": { label: "校務通知", action: "加入收件匣" },
+  unknown: { label: "內容用途需要確認", action: "加入收件匣" },
 };
+
+const PARSER_CONTEXT_FIELDS = Object.freeze([
+  { key: "teacher", label: "公告老師", maximum: 80 },
+  { key: "platform", label: "繳交平台", maximum: 120 },
+  { key: "topic", label: "公告主題", maximum: 160 },
+  { key: "filenameRule", label: "檔名規則", maximum: 240 },
+  { key: "penaltyRule", label: "逾期與扣分規則", maximum: 240 },
+]);
+const MILESTONE_LABELS = Object.freeze({
+  discussion: "討論",
+  critique: "講評",
+  class: "上課",
+  deadline: "截止",
+  other: "其他日期",
+});
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function parserContextSource(assignment = {}) {
+  if (assignment.parserContext && typeof assignment.parserContext === "object") {
+    return assignment.parserContext;
+  }
+  return {
+    teacher: assignment.teacher,
+    platform: assignment.platform,
+    topic: assignment.topic,
+    filenameRule: assignment.filenameRule,
+    penaltyRule: assignment.penaltyRule,
+    urls: assignment.urls,
+    milestones: assignment.milestones,
+  };
+}
+
+function parserEntityValue(entity) {
+  return String(entity?.value ?? entity?.normalizedValue ?? "").trim();
+}
+
+function parserResourceId(value) {
+  return UUID_PATTERN.test(String(value ?? "")) ? value : crypto.randomUUID();
+}
+
+function editedParserEntity(original, value, category) {
+  const normalized = String(value ?? "").trim();
+  const previous = parserEntityValue(original);
+  return {
+    ...(original && typeof original === "object" ? original : {}),
+    value: normalized,
+    normalizedValue: normalized,
+    category: original?.category ?? category,
+    confidence: normalized !== previous ? "high" : original?.confidence ?? "low",
+    needsConfirmation: normalized !== previous ? false : Boolean(original?.needsConfirmation),
+  };
+}
+
+function mergeParserContexts(existing, incoming) {
+  const left = normalizeParserContext(existing);
+  const right = normalizeParserContext(incoming);
+  const merged = {};
+  for (const { key } of PARSER_CONTEXT_FIELDS) {
+    merged[key] = right[key] ?? left[key];
+  }
+  const urlKeys = new Set();
+  merged.urls = [...left.urls, ...right.urls].filter((item) => {
+    const key = parserEntityValue(item).toLocaleLowerCase("zh-Hant");
+    if (!key || urlKeys.has(key)) return false;
+    urlKeys.add(key);
+    return true;
+  });
+  const milestoneKeys = new Set();
+  merged.milestones = [...left.milestones, ...right.milestones].filter((item) => {
+    const key = [item.date, item.time, item.milestoneType, parserEntityValue(item)].join("|");
+    if (milestoneKeys.has(key)) return false;
+    milestoneKeys.add(key);
+    return true;
+  });
+  return normalizeParserContext(merged);
+}
+
+function mergeResourceItems(existing = [], incoming = []) {
+  const seen = new Set();
+  return [...existing, ...incoming].filter((item) => {
+    const key = item?.url
+      ? `url:${String(item.url).trim().toLocaleLowerCase("zh-Hant")}`
+      : `${item?.blockType ?? "resource"}:${itemText(item).toLocaleLowerCase("zh-Hant")}`;
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 function intentCopy(parsed) {
   return INTENT_COPY[parsed?.intent?.type] ?? INTENT_COPY.unknown;
@@ -145,6 +247,73 @@ function reviewList(assignment, category) {
   `);
 }
 
+function supplementalReview(assignment) {
+  const context = parserContextSource(assignment);
+  const textFields = PARSER_CONTEXT_FIELDS.filter(({ key }) => parserEntityValue(context[key]));
+  const urls = (Array.isArray(context.urls) ? context.urls : [])
+    .filter((item) => parserEntityValue(item));
+  const milestones = (Array.isArray(context.milestones) ? context.milestones : [])
+    .filter((item) => parserEntityValue(item) || item?.date);
+  const count = textFields.length + urls.length + milestones.length;
+  if (!count) return "";
+  return raw(html`
+    <details class="editor-section parser-context-section" data-parser-context>
+      <summary>
+        <span>公告補充資訊</span>
+        <span class="editor-section-count">${count} 項</span>
+        <span class="editor-section-chevron" aria-hidden="true">›</span>
+      </summary>
+      <div class="editor-section-body form-grid">
+        ${textFields.map(({ key, label, maximum }) => raw(html`
+          <label class="field">
+            <span>${label}</span>
+            <input
+              type="text"
+              value="${parserEntityValue(context[key])}"
+              maxlength="${maximum}"
+              data-parser-context-field="${key}"
+            />
+          </label>
+        `))}
+        ${urls.map((item, index) => raw(html`
+          <label class="field" data-parser-url-field>
+            <span>${urls.length > 1 ? `公告連結 ${index + 1}` : "公告連結"}</span>
+            <input
+              type="url"
+              inputmode="url"
+              value="${parserEntityValue(item)}"
+              data-parser-url
+              data-parser-entity-id="${item.id ?? ""}"
+              data-parser-resource-id="${parserResourceId(item.resourceId)}"
+              aria-describedby="parser-url-help-${assignment.id}-${index}"
+            />
+            <small id="parser-url-help-${assignment.id}-${index}">只會保存安全的 HTTP 或 HTTPS 網址</small>
+            <span class="field-error"></span>
+          </label>
+        `))}
+        ${milestones.length
+          ? raw(html`
+              <div class="field">
+                <span class="field-label">其他重要日期</span>
+                <div class="stack" data-parser-milestones>
+                  ${milestones.map((item) => raw(html`
+                    <div class="card compact-card">
+                      <strong>${MILESTONE_LABELS[item.milestoneType] ?? "其他日期"}</strong>
+                      <span>${item.date ?? "日期待確認"}${item.time ? ` ${item.time}` : ""}</span>
+                      ${parserEntityValue(item)
+                        ? raw(html`<small>${parserEntityValue(item)}</small>`)
+                        : ""}
+                    </div>
+                  `))}
+                </div>
+              </div>
+            `)
+          : ""}
+      </div>
+    </details>
+  `);
+}
+
 function updateReviewCount(list) {
   const count = qsa("[data-review-row]", list).length;
   qs("[data-review-count]", list).textContent = `${count} 項`;
@@ -157,7 +326,7 @@ function parsedSummary(parsed) {
       <div class="review-summary-heading">
         <div>
           <span class="eyebrow">整理完成</span>
-          <h2>${model.multipleAssignments ? `看起來包含 ${model.assignmentCount} 份作業` : "找到 1 份作業"}</h2>
+          <h2>${quickPasteSummaryHeading(parsed, model.assignmentCount)}</h2>
         </div>
         ${confidenceBadge({ confidence: parsed.globalConfidence, needsConfirmation: parsed.globalConfidence !== "high" })}
       </div>
@@ -199,6 +368,32 @@ function mergeParsedAssignments(parsed, selectedIds) {
     for (const category of Object.keys(REVIEW_CATEGORIES)) {
       merged[category] = [...(merged[category] ?? []), ...(assignment[category] ?? [])];
     }
+    for (const { key } of PARSER_CONTEXT_FIELDS) {
+      const current = parserEntityValue(merged[key]);
+      const candidate = parserEntityValue(assignment[key]);
+      if (!current && candidate) {
+        merged[key] = structuredClone(assignment[key]);
+      } else if (current && candidate && current !== candidate) {
+        merged[key] = { ...merged[key], needsConfirmation: true, confidence: "low" };
+      }
+    }
+    const seenUrls = new Set();
+    merged.urls = [...(merged.urls ?? []), ...(assignment.urls ?? [])].filter((item) => {
+      const key = parserEntityValue(item).toLocaleLowerCase("zh-Hant");
+      if (!key || seenUrls.has(key)) return false;
+      seenUrls.add(key);
+      return true;
+    });
+    const seenMilestones = new Set();
+    merged.milestones = [
+      ...(merged.milestones ?? []),
+      ...(assignment.milestones ?? []),
+    ].filter((item) => {
+      const key = [item.date, item.time, item.milestoneType, parserEntityValue(item)].join("|");
+      if (seenMilestones.has(key)) return false;
+      seenMilestones.add(key);
+      return true;
+    });
     merged.sourceSegments.push(...assignment.sourceSegments);
     merged.warnings.push(...assignment.warnings);
   }
@@ -269,7 +464,10 @@ function applyPreselectedCourse(parsed, courseId) {
   return contextual;
 }
 
-function parsedAssignmentPayload(assignment, parsed) {
+export function parsedAssignmentPayload(assignment, parsed) {
+  const parserContext = normalizeParserContext(
+    assignment.parserContext ?? parserContextSource(assignment),
+  );
   return {
     title: assignment.title,
     courseId: assignment.courseId,
@@ -288,6 +486,17 @@ function parsedAssignmentPayload(assignment, parsed) {
     parsedAt: parsed.createdAt,
     sourceSegments: assignment.sourceSegments,
     parserWarnings: [...parsed.warnings, ...assignment.warnings],
+    parserContext,
+    submissionPlatform: parserContext.platform?.value ?? "",
+    filenameRule: parserContext.filenameRule?.value ?? "",
+    penaltyRule: parserContext.penaltyRule?.value ?? "",
+    resources: Array.isArray(assignment.resources)
+      ? assignment.resources
+      : parserContext.urls.map((item, index) => ({
+          id: crypto.randomUUID(),
+          title: parserContext.platform?.value || `公告連結${index ? ` ${index + 1}` : ""}`,
+          url: item.value,
+        })),
   };
 }
 
@@ -346,10 +555,33 @@ async function applyParsedChange({ draft, parsed, values }) {
     parsedAt: parsed.createdAt,
     sourceSegments: [...(existing.sourceSegments ?? []), ...(incoming.sourceSegments ?? [])],
     parserWarnings: [...(existing.parserWarnings ?? []), ...incoming.parserWarnings],
+    parserContext: mergeParserContexts(existing.parserContext, incoming.parserContext),
+    submissionPlatform: incoming.submissionPlatform || existing.submissionPlatform || "",
+    filenameRule: incoming.filenameRule || existing.filenameRule || "",
+    penaltyRule: incoming.penaltyRule || existing.penaltyRule || "",
+    resources: mergeResourceItems(existing.resources, incoming.resources),
   };
   const updated = await updateAssignment(targetId, changed);
   if (!updated) throw new Error("作業更新失敗");
   return { mode, ids: [targetId] };
+}
+
+function inboxTitleForParsed(parsed) {
+  const title = parserEntityValue(parsed?.assignments?.[0]?.title);
+  return title || intentCopy(parsed).label || "待整理內容";
+}
+
+async function saveQuickPasteToInbox({ parsed, sourceText }) {
+  const runtime = flowdayRuntime();
+  if (!runtime?.repository || !runtime.accountId) {
+    throw new Error("本機資料尚未準備完成");
+  }
+  const plan = buildInboxCreatePlan({
+    rawContent: sourceText,
+    title: inboxTitleForParsed(parsed),
+    accountId: runtime.accountId,
+  });
+  return executeTransactionPlan(runtime.repository, plan);
 }
 
 export function renderQuickPaste(root) {
@@ -377,12 +609,12 @@ export function renderQuickPaste(root) {
           <textarea
             id="teacher-assignment-text"
             class="paste-area ${draft.sourceText.trim() ? "has-content" : ""}"
-            maxlength="5000"
+            maxlength="${MAX_SOURCE_LENGTH}"
             placeholder="例如：家具設計下週五前完成模型，需附三視圖與 PDF…"
             data-paste-source
           >${draft.sourceText}</textarea>
           <div class="textarea-meta">
-            <span data-paste-count>${draft.sourceText.length} / 5000</span>
+            <span data-paste-count>${draft.sourceText.length} / ${MAX_SOURCE_LENGTH}</span>
             <span>內容只在目前裝置處理</span>
           </div>
         </div>
@@ -391,6 +623,13 @@ export function renderQuickPaste(root) {
           <button class="button ghost" type="button" data-paste-clear ${draft.sourceText.trim() ? "" : raw("hidden")}>清除</button>
         </div>
         <p class="field-error" data-paste-error></p>
+        <div class="quick-paste-processing card" role="status" data-paste-processing hidden>
+          <span>
+            <strong>正在本機整理</strong>
+            <small>尚未建立或修改任何作業；取消後原文仍會保留。</small>
+          </span>
+          <button class="button secondary" type="button" data-paste-stop>取消整理</button>
+        </div>
         <button class="button primary full" type="submit" data-paste-submit ${draft.sourceText.trim() ? "" : raw("disabled")}>整理內容</button>
       </form>
     </div>
@@ -402,6 +641,16 @@ export function renderQuickPaste(root) {
   const error = qs("[data-paste-error]", form);
   const submit = qs("[data-paste-submit]", form);
   const clear = qs("[data-paste-clear]", form);
+  const clipboard = qs("[data-paste-clipboard]", form);
+  const processing = qs("[data-paste-processing]", form);
+  const stop = qs("[data-paste-stop]", form);
+  let activeParseTask = null;
+  const setProcessing = (enabled) => {
+    processing.hidden = !enabled;
+    source.readOnly = enabled;
+    clear.disabled = enabled;
+    clipboard.disabled = enabled;
+  };
   const resizeTextarea = () => {
     source.style.height = "auto";
     const minimum = source.value.trim() ? 240 : 160;
@@ -412,7 +661,7 @@ export function renderQuickPaste(root) {
   const syncDraft = () => {
     stage = quickPasteDraftStage({ rawText: source.value });
     setUnsaved(stage !== QUICK_PASTE_DRAFT_STAGE.BLANK);
-    count.textContent = `${source.value.length} / 5000`;
+    count.textContent = `${source.value.length} / ${MAX_SOURCE_LENGTH}`;
     submit.disabled = !source.value.trim();
     clear.hidden = !source.value.trim();
     resizeTextarea();
@@ -432,10 +681,10 @@ export function renderQuickPaste(root) {
     syncDraft();
     source.focus();
   });
-  qs("[data-paste-clipboard]", form).addEventListener("click", async () => {
+  clipboard.addEventListener("click", async () => {
     try {
       const value = await navigator.clipboard.readText();
-      source.value = value.slice(0, 5000);
+      source.value = value.slice(0, MAX_SOURCE_LENGTH);
       syncDraft();
       source.focus();
     } catch {
@@ -444,6 +693,11 @@ export function renderQuickPaste(root) {
     }
   });
   qs("[data-paste-cancel]", root).addEventListener("click", () => back(fallback));
+  stop.addEventListener("click", () => {
+    if (!activeParseTask?.cancel("user-cancelled")) return;
+    stop.disabled = true;
+    stop.textContent = "正在停止…";
+  });
   installLeaveGuard({
     getStage: () => stage,
     onDiscard: () => updateUi("quickPaste", {
@@ -463,7 +717,9 @@ export function renderQuickPaste(root) {
       source.focus();
       return;
     }
-    const submit = qs("[type='submit']", form);
+    setProcessing(true);
+    stop.disabled = false;
+    stop.textContent = "取消整理";
     const result = await withPendingButton(submit, "整理中…", () => runOperation({
       key: "parser:organize",
       label: "整理貼上內容",
@@ -474,22 +730,31 @@ export function renderQuickPaste(root) {
       recommendation: "原文已保留；可縮短內容或修正格式後重新整理。",
       timeoutMs: 3000,
       execute: async ({ signal }) => {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        if (signal.aborted) return null;
-        return parseAssignmentText(value, {
+        activeParseTask = createQuickPasteParseTask({
+          sourceText: value,
           courses: getState().courses,
           assignments: getState().assignments,
-        });
+          preferences: getState().preferences,
+        }, { signal });
+        return activeParseTask.promise;
       },
     }));
-    if (!result.ok || !result.value?.assignments?.length) {
+    activeParseTask = null;
+    setProcessing(false);
+    if (cancelledQuickPasteTask(result.value)) {
+      showToast("已取消整理，原文仍保留");
+      source.focus();
+      return;
+    }
+    const parsedResult = result.value?.result;
+    if (!result.ok || !parsedResult?.assignments?.length) {
       error.textContent = result.timeout
         ? "整理時間過長，原文已保留，請縮短內容後再試一次"
         : "目前無法整理內容，原文已保留";
       source.focus();
       return;
     }
-    let parsed = result.value;
+    let parsed = parsedResult;
     parsed = applyPreselectedCourse(parsed, draft.preselectedCourseId);
     updateUi("quickPaste", {
       sourceText: value,
@@ -648,6 +913,7 @@ function renderSummary(root, draft, fallback) {
   const matches = parsed.existingAssignmentMatches ?? [];
   const requiresExisting = ["update", "postpone", "cancel"].includes(parsed.intent?.type);
   const canApplyExisting = requiresExisting && matches.length > 0;
+  const inboxFirst = quickPasteNeedsInbox(parsed);
   setHTML(root, html`
     <div class="page editor-page quick-confirm-page">
       <header class="editor-header">
@@ -666,7 +932,9 @@ function renderSummary(root, draft, fallback) {
           <h2 id="parser-intent-title">${copy.label}</h2>
           <p>${canApplyExisting
             ? "Flowday 找到可能的既有作業；確認後才會套用，不會直接覆蓋。"
-            : parsed.shouldCreate
+            : inboxFirst
+              ? "這段內容不像明確的新作業。建議先保留在收件匣，之後仍可重新整理或手動轉成正式事項。"
+              : parsed.shouldCreate
               ? "內容會先進入確認頁，不會直接建立。"
               : "這段內容不像明確的新作業；只有你明確選擇後才會繼續建立。"}</p>
         </div>
@@ -697,9 +965,20 @@ function renderSummary(root, draft, fallback) {
         ? raw(html`<div class="parser-warning-list">${parsed.warnings.map((warning) => raw(html`<p>${warning.message}</p>`))}</div>`)
         : ""}
       <div class="stack review-summary-actions">
-        <button class="button primary full" type="button" data-summary-review>
-          ${canApplyExisting ? `${copy.action}前確認` : parsed.shouldCreate ? "確認與修正" : copy.action}
-        </button>
+        ${inboxFirst
+          ? raw(html`
+              <button class="button primary full" type="button" data-summary-inbox>
+                加入收件匣
+              </button>
+              <button class="button secondary full" type="button" data-summary-force-create>
+                仍要建立作業
+              </button>
+            `)
+          : raw(html`
+              <button class="button primary full" type="button" data-summary-review>
+                ${canApplyExisting ? `${copy.action}前確認` : "確認與修正"}
+              </button>
+            `)}
         ${parsed.assignments.length > 1
           ? raw(html`<button class="button secondary full" type="button" data-summary-merge>合併成一份</button>`)
           : ""}
@@ -725,26 +1004,70 @@ function renderSummary(root, draft, fallback) {
       ? checkboxes.filter((input) => input.checked).map((input) => input.value)
       : parsed.assignments.map((assignment) => assignment.id);
   };
-  qs("[data-summary-review]", root).addEventListener("click", () => {
+  const continueToReview = ({ forceCreate = false } = {}) => {
     const selected = selectedIds();
     if (!selected.length) {
       showToast("請至少選擇一份作業");
-      return;
+      return false;
     }
     const targetAssignmentId = qs('input[name="existing-assignment"]:checked', root)?.value ?? "";
-    const forceCreate = !parsed.shouldCreate || (requiresExisting && !targetAssignmentId);
     updateUi("quickPaste", {
       ...draft,
       stage: "review",
       parsed: {
         ...parsed,
-        forceCreate,
+        forceCreate: forceCreate || (requiresExisting && !targetAssignmentId),
         assignments: parsed.assignments.filter((assignment) => selected.includes(assignment.id)),
       },
       targetAssignmentId,
       selectedAssignmentIds: selected,
     });
     renderQuickPasteConfirm(root);
+    return true;
+  };
+  qs("[data-summary-review]", root)?.addEventListener("click", () => continueToReview());
+  qs("[data-summary-force-create]", root)?.addEventListener("click", () => {
+    openConfirm({
+      title: "仍要建立成作業？",
+      message: "Flowday 判斷這比較像通知或用途不明的內容。繼續後仍需確認作業名稱與課程，且不會直接建立。",
+      confirmLabel: "前往確認作業",
+      cancelLabel: "先不要",
+      onConfirm: () => continueToReview({ forceCreate: true }),
+    });
+  });
+  qs("[data-summary-inbox]", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const result = await withPendingButton(button, "保存中…", () => runOperation({
+      key: "quick-paste:save-inbox",
+      label: "保存貼上內容到收件匣",
+      issueType: "inbox-save-failed",
+      location: "快速貼上作業 → 整理摘要",
+      blockedAction: "將原文加入收件匣",
+      reason: "目前無法將這段原文保存到這台裝置",
+      recommendation: "原文與整理結果仍保留在目前頁面，可稍後安全重試。",
+      routeSensitive: false,
+      execute: () => saveQuickPasteToInbox({
+        parsed,
+        sourceText: draft.sourceText,
+      }),
+    }));
+    if (!result.ok) {
+      showToast("尚未加入收件匣，原文仍保留");
+      return;
+    }
+    setUnsaved(false);
+    setNavigationGuard(null);
+    updateUi("quickPaste", {
+      sourceText: "",
+      parsed: null,
+      stage: "input",
+      createdIds: [],
+      created: false,
+      returnTo: fallback,
+      preselectedCourseId: "",
+    });
+    showToast("已加入收件匣，可稍後繼續整理");
+    navigate("/inbox", { replace: true, bypassGuard: true });
   });
   qs("[data-summary-merge]", root)?.addEventListener("click", () => {
     const selected = selectedIds();
@@ -830,6 +1153,7 @@ function reviewAssignment(assignment, index) {
           </div>
         </div>
       </details>
+      ${supplementalReview(assignment)}
       ${Object.keys(REVIEW_CATEGORIES).map((category) => reviewList(assignment, category))}
       ${assignment.warnings.length
         ? raw(html`
@@ -984,6 +1308,45 @@ function openCategoryPicker(row, form) {
   });
 }
 
+function collectSupplementalValues(section, original) {
+  const originalContext = parserContextSource(original);
+  const rawContext = {
+    milestones: structuredClone(originalContext.milestones ?? []),
+    urls: qsa("[data-parser-url]", section).map((input, index) => {
+      const source = (originalContext.urls ?? [])[index] ?? {};
+      return {
+        ...editedParserEntity(source, input.value, "url"),
+        id: input.dataset.parserEntityId || source.id || null,
+      };
+    }),
+  };
+  for (const { key } of PARSER_CONTEXT_FIELDS) {
+    const input = qs(`[data-parser-context-field="${key}"]`, section);
+    const source = originalContext[key];
+    if (input || parserEntityValue(source)) {
+      rawContext[key] = editedParserEntity(
+        source,
+        input?.value ?? parserEntityValue(source),
+        key,
+      );
+    }
+  }
+  const parserContext = normalizeParserContext(rawContext);
+  const urlInputs = qsa("[data-parser-url]", section);
+  const resources = parserContext.urls.map((item, index) => ({
+    id: urlInputs[index]?.dataset.parserResourceId || crypto.randomUUID(),
+    title: parserContext.platform?.value || `公告連結${index ? ` ${index + 1}` : ""}`,
+    url: item.value,
+  }));
+  return {
+    parserContext,
+    submissionPlatform: parserContext.platform?.value ?? "",
+    filenameRule: parserContext.filenameRule?.value ?? "",
+    penaltyRule: parserContext.penaltyRule?.value ?? "",
+    resources,
+  };
+}
+
 function collectReviewValues(form, parsed) {
   let firstInvalid = null;
   const values = qsa("[data-review-assignment]", form).map((section) => {
@@ -1020,6 +1383,20 @@ function collectReviewValues(form, parsed) {
           .filter((item) => item.value),
       ]),
     );
+    let supplemental = {
+      parserContext: normalizeParserContext(parserContextSource(original)),
+      resources: [],
+    };
+    try {
+      supplemental = collectSupplementalValues(section, original);
+    } catch (cause) {
+      const field = qs("[data-parser-url-field]", section);
+      if (!field) throw cause;
+      qs(".field-error", field).textContent = cause instanceof Error
+        ? cause.message
+        : "公告連結格式不正確";
+      firstInvalid ??= field;
+    }
     return {
       title,
       courseId,
@@ -1029,6 +1406,7 @@ function collectReviewValues(form, parsed) {
       sourceSegments: original.sourceSegments,
       warnings: original.warnings,
       ...categories,
+      ...supplemental,
     };
   });
   if (firstInvalid) {
