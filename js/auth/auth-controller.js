@@ -1,4 +1,5 @@
 import { RUNTIME_CONFIG } from "../config/runtime-config.js";
+import { isKnownHash } from "../route-definitions.js";
 import { createSupabaseBrowserClient } from "./supabase-client.js";
 
 function initialState() {
@@ -14,18 +15,18 @@ function initialState() {
 
 function publicAuthError(error) {
   const message = String(error?.message ?? "");
-  if (/redirect|callback|code verifier/i.test(message)) {
-    return {
-      title: "Google 登入返回位置不一致",
-      message: "登入安全驗證沒有在同一台裝置完成，請從 Flowday 重新開始登入。",
-      code: "redirect-mismatch",
-    };
-  }
   if (/cancel|denied|access_denied/i.test(message)) {
     return {
       title: "Google 登入已取消",
       message: "資料沒有變更；需要同步時可再次登入。",
       code: "oauth-cancelled",
+    };
+  }
+  if (/redirect|callback|code verifier/i.test(message)) {
+    return {
+      title: "Google 登入返回位置不一致",
+      message: "登入安全驗證沒有在同一台裝置完成，請從 Flowday 重新開始登入。",
+      code: "redirect-mismatch",
     };
   }
   if (/network|fetch|offline/i.test(message)) {
@@ -48,6 +49,36 @@ function callbackCode(location = globalThis.location) {
   return parameters.get("code");
 }
 
+function callbackError(location = globalThis.location) {
+  if (!location) return null;
+  const parameters = new URLSearchParams(location.search);
+  const code = parameters.get("error_code") || parameters.get("error");
+  if (!code) {
+    return parameters.get("flowday_auth") === "callback" && !parameters.get("code")
+      ? publicAuthError(new Error("callback response missing authorization code"))
+      : null;
+  }
+  const description = parameters.get("error_description") || "";
+  return publicAuthError(new Error(`${code}: ${description}`));
+}
+
+function isCallbackRequest(location = globalThis.location) {
+  if (!location) return false;
+  const parameters = new URLSearchParams(location.search);
+  return Boolean(
+    parameters.get("code")
+    || parameters.get("error")
+    || parameters.get("error_code")
+    || parameters.get("flowday_auth") === "callback"
+  );
+}
+
+function safeReturnRoute(value) {
+  const route = String(value ?? "").trim();
+  if (!route.startsWith("#/") || route === "#/auth/callback") return "#/";
+  return isKnownHash(route) ? route : "#/";
+}
+
 function redirectUrl(config = RUNTIME_CONFIG, location = globalThis.location) {
   const url = new URL(config.basePath, location.origin);
   url.searchParams.set("flowday_auth", "callback");
@@ -63,6 +94,7 @@ export class AuthController {
     location = globalThis.location,
     history = globalThis.history,
     online = () => globalThis.navigator?.onLine !== false,
+    returnRouteStorage = globalThis.sessionStorage,
   } = {}) {
     this.config = config;
     this.clientFactory = clientFactory;
@@ -70,6 +102,7 @@ export class AuthController {
     this.location = location;
     this.history = history;
     this.online = online;
+    this.returnRouteStorage = returnRouteStorage;
     this.client = null;
     this.unsubscribe = null;
     this.listeners = new Set();
@@ -109,11 +142,28 @@ export class AuthController {
       this.setState({
         status: offlineEligible ? "offline-available" : "offline-unavailable",
         offlineEligible,
+        error: isCallbackRequest(this.location)
+          ? {
+              title: "Google 登入返回仍需要網路",
+              message: "驗證碼與原本頁面仍保留；恢復網路後重新開啟 Flowday 即可繼續。",
+              code: "callback-offline",
+            }
+          : null,
       });
       return this.getState();
     }
     try {
       this.client = await this.clientFactory({ config: this.config });
+      const callbackFailure = callbackError(this.location);
+      if (callbackFailure) {
+        this.cleanCallbackUrl();
+        this.setState({
+          status: "error",
+          error: callbackFailure,
+          offlineEligible,
+        });
+        return this.getState();
+      }
       const code = callbackCode(this.location);
       if (code) {
         const { data, error } = await this.client.auth.exchangeCodeForSession(code);
@@ -157,17 +207,40 @@ export class AuthController {
     });
   }
 
+  readReturnRoute({ consume = false } = {}) {
+    const key = `${this.config.appId}:auth-return-route`;
+    let stored = "";
+    try {
+      stored = this.returnRouteStorage?.getItem?.(key) ?? "";
+      if (consume) this.returnRouteStorage?.removeItem?.(key);
+    } catch {
+      stored = "";
+    }
+    return safeReturnRoute(stored);
+  }
+
   cleanCallbackUrl() {
     if (!this.history || !this.location) return;
     const clean = new URL(this.location.href);
     clean.searchParams.delete("code");
     clean.searchParams.delete("flowday_auth");
-    this.history.replaceState(this.history.state, "", `${clean.pathname}${clean.search}#/`);
+    clean.searchParams.delete("error");
+    clean.searchParams.delete("error_code");
+    clean.searchParams.delete("error_description");
+    const route = this.readReturnRoute({ consume: true });
+    this.history.replaceState(this.history.state, "", `${clean.pathname}${clean.search}${route}`);
   }
 
   async signInWithGoogle(returnRoute = "#/") {
     if (!this.client) this.client = await this.clientFactory({ config: this.config });
-    sessionStorage.setItem(`${this.config.appId}:auth-return-route`, returnRoute);
+    try {
+      this.returnRouteStorage?.setItem?.(
+        `${this.config.appId}:auth-return-route`,
+        safeReturnRoute(returnRoute),
+      );
+    } catch {
+      // 無法使用 sessionStorage 時安全回首頁，不阻斷 OAuth。
+    }
     const { data, error } = await this.client.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -214,4 +287,11 @@ export class AuthController {
   }
 }
 
-export { callbackCode, publicAuthError, redirectUrl };
+export {
+  callbackCode,
+  callbackError,
+  isCallbackRequest,
+  publicAuthError,
+  redirectUrl,
+  safeReturnRoute,
+};

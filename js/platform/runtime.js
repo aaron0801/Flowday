@@ -7,9 +7,59 @@ import {
 import { inspectLegacyData } from "../data/legacy-migration.js";
 import { repositoryToStateInput } from "../data/mappers.js";
 import { FlowdayRepository } from "../data/repository.js";
+import { migrateSchema2EntitiesToSchema3 } from "../data/schema3-migration.js";
 import { SyncEngine } from "../sync/sync-engine.js";
 
 let runtime = null;
+
+async function releaseRuntimeResources(target, { includeAuth = false } = {}) {
+  if (!target) return;
+  target.legacyProjection?.unsubscribe?.();
+  target.legacyProjection = null;
+  await target.sync?.stop?.();
+  target.local?.close?.();
+  if (includeAuth) target.auth?.destroy?.();
+}
+
+async function installLegacyStateProjection(repository) {
+  const state = await import("../state.js");
+  const project = (snapshot = repository.snapshot()) => {
+    state.hydrateDurableState(repositoryToStateInput(snapshot));
+  };
+  project();
+  const unsubscribe = repository.subscribe((snapshot) => project(snapshot));
+  return { project, unsubscribe };
+}
+
+async function safelyMigrateSchema3(repository, local) {
+  try {
+    const result = await migrateSchema2EntitiesToSchema3({
+      repository,
+      localDatabase: local,
+    });
+    await local.putMetadata("schema3EntityMigration", {
+      ok: result.ok,
+      migrated: result.migrated,
+      reason: result.reason ?? null,
+      issueCount: result.inspection?.issues?.length ?? 0,
+      checkedAt: new Date().toISOString(),
+    });
+    return result;
+  } catch (error) {
+    const summary = String(error?.message ?? error).slice(0, 300);
+    await local.putMetadata("schema3EntityMigration", {
+      ok: false,
+      migrated: false,
+      error: summary,
+      checkedAt: new Date().toISOString(),
+    });
+    return {
+      ok: false,
+      migrated: false,
+      error,
+    };
+  }
+}
 
 async function hasCachedAccount(config) {
   const accounts = await listLocalAccounts({ appId: config.appId });
@@ -45,6 +95,7 @@ async function accountRuntime({
       repository,
       localDatabase: local,
       accountId,
+      cloudSchemaVersion: config.cloudDbSchema,
     })
     : null;
   repository.syncEngine = sync;
@@ -66,12 +117,16 @@ async function accountRuntime({
       throw error;
     }
   }
+  const schema3Migration = await safelyMigrateSchema3(repository, local);
+  const legacyProjection = await installLegacyStateProjection(repository);
   return {
     accountId,
     local,
     repository,
     sync,
     offline,
+    schema3Migration,
+    legacyProjection,
     legacy: await inspectLegacyData(),
   };
 }
@@ -92,6 +147,7 @@ export async function initializeFlowdayRuntime({
       config,
       offline: true,
     });
+    await releaseRuntimeResources(runtime, { includeAuth: true });
     runtime = { config, auth, authState, ...account };
     return runtime;
   }
@@ -105,9 +161,11 @@ export async function initializeFlowdayRuntime({
       client: auth.client,
       config,
     });
+    await releaseRuntimeResources(runtime, { includeAuth: true });
     runtime = { config, auth, authState, ...account };
     return runtime;
   }
+  await releaseRuntimeResources(runtime, { includeAuth: true });
   runtime = { config, auth, authState, accountId: null, local: null, repository: null, sync: null };
   return runtime;
 }
@@ -124,6 +182,7 @@ export async function activateOfflineAccount(accountId, {
     config,
     offline: true,
   });
+  await releaseRuntimeResources(runtime);
   runtime = { ...runtime, ...offlineRuntime };
   return runtime;
 }
@@ -132,9 +191,36 @@ export function flowdayRuntime() {
   return runtime;
 }
 
+export async function shutdownFlowdayRuntime() {
+  const target = runtime;
+  runtime = null;
+  await releaseRuntimeResources(target, { includeAuth: true });
+}
+
+export async function migrateSchema3EntitiesFromRuntime(targetRuntime = runtime) {
+  if (!targetRuntime?.repository || !targetRuntime?.local) {
+    throw new Error("Flowday runtime 尚未準備好，無法更新統一資料模型");
+  }
+  const result = await safelyMigrateSchema3(
+    targetRuntime.repository,
+    targetRuntime.local,
+  );
+  targetRuntime.schema3Migration = result;
+  if (result.ok) {
+    targetRuntime.legacyProjection?.project?.(
+      targetRuntime.repository.snapshot(),
+    );
+  }
+  return result;
+}
+
 export async function hydrateLegacyStateFromRuntime() {
   if (!runtime?.repository) return false;
-  const state = await import("../state.js");
-  state.hydrateDurableState(repositoryToStateInput(runtime.repository.snapshot()));
+  if (runtime.legacyProjection?.project) {
+    runtime.legacyProjection.project();
+    return true;
+  }
+  const projection = await installLegacyStateProjection(runtime.repository);
+  runtime.legacyProjection = projection;
   return true;
 }

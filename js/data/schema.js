@@ -1,7 +1,7 @@
-export const LOCAL_DB_SCHEMA_VERSION = 2;
-export const CLOUD_DB_SCHEMA_VERSION = 1;
+export const LOCAL_DB_SCHEMA_VERSION = 3;
+export const CLOUD_DB_SCHEMA_VERSION = 2;
 
-export const ENTITY_TYPES = Object.freeze([
+export const LEGACY_ENTITY_TYPES = Object.freeze([
   "profiles",
   "devices",
   "courses",
@@ -12,6 +12,32 @@ export const ENTITY_TYPES = Object.freeze([
   "notification_rules",
   "notification_inbox",
 ]);
+
+export const UNIFIED_ENTITY_TYPES = Object.freeze([
+  "semesters",
+  "things",
+  "assignment_details",
+  "exam_details",
+  "project_details",
+  "item_blocks",
+  "thing_reminders",
+  "course_schedule_rules",
+  "course_occurrence_exceptions",
+  "inbox_items",
+  "item_links",
+  "item_attachments",
+  "tags",
+  "thing_tags",
+]);
+
+export const ENTITY_TYPES = Object.freeze([
+  ...LEGACY_ENTITY_TYPES,
+  ...UNIFIED_ENTITY_TYPES,
+]);
+
+export function entityTypesForCloudSchema(version = CLOUD_DB_SCHEMA_VERSION) {
+  return Number(version) >= 2 ? ENTITY_TYPES : LEGACY_ENTITY_TYPES;
+}
 
 export const ASSIGNMENT_BLOCK_TYPES = Object.freeze([
   "task",

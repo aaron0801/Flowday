@@ -17,7 +17,10 @@ export class FlowdayRepository {
 
   async initialize() {
     await Promise.all(ENTITY_TYPES.map(async (type) => {
-      const rows = await this.local.listEntities(type);
+      // Tombstones must remain in the in-memory index. Otherwise a deleted
+      // Schema 3 entity can disappear from the cache after a restart and its
+      // still-retained Schema 2 source row could be projected as live again.
+      const rows = await this.local.listEntities(type, { includeDeleted: true });
       this.cache.set(type, new Map(rows.map((row) => [row.id, row])));
     }));
     this.ready = true;

@@ -61,6 +61,14 @@ export async function inspectLegacyData({
   };
 }
 
+const FINAL_LEGACY_DECISIONS = new Set(["merged", "empty"]);
+
+export function needsLegacyMigrationDecision(inspection, decision) {
+  if (!inspection?.hasData) return false;
+  if (FINAL_LEGACY_DECISIONS.has(decision?.decision)) return false;
+  return decision?.checksum !== inspection.checksum;
+}
+
 function schoolRows(accountId, schoolCalendar) {
   return Object.entries(schoolCalendar?.eventOverrides ?? {}).map(([fingerprint, override]) => ({
     id: crypto.randomUUID(),

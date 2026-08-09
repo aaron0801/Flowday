@@ -1,7 +1,7 @@
 const SHARED = Object.freeze({
   appName: "Flowday",
-  localDbSchema: 2,
-  cloudDbSchema: 1,
+  localDbSchema: 3,
+  cloudDbSchema: 2,
   parserVersionTarget: "2.0.0",
   webPushEnabled: false,
   aiParserEnabled: false,
@@ -16,7 +16,7 @@ export const ENVIRONMENTS = Object.freeze({
     manifestPath: "./manifest.webmanifest",
     serviceWorkerPath: "./service-worker.js",
     serviceWorkerScope: "./",
-    cacheName: "flowday-local-shell-v18",
+    cacheName: "flowday-local-shell-v19",
     supabase: Object.freeze({
       enabled: false,
       projectRef: null,
@@ -32,7 +32,7 @@ export const ENVIRONMENTS = Object.freeze({
     manifestPath: "/Flowday-Staging/manifest.webmanifest",
     serviceWorkerPath: "/Flowday-Staging/service-worker.js",
     serviceWorkerScope: "/Flowday-Staging/",
-    cacheName: "flowday-staging-shell-v18",
+    cacheName: "flowday-staging-shell-v19",
     supabase: Object.freeze({
       enabled: true,
       projectRef: "slkjwutsaztuialmqqwp",
@@ -48,7 +48,7 @@ export const ENVIRONMENTS = Object.freeze({
     manifestPath: "/Flowday/manifest.webmanifest",
     serviceWorkerPath: "/Flowday/service-worker.js",
     serviceWorkerScope: "/Flowday/",
-    cacheName: "flowday-shell-v18",
+    cacheName: "flowday-shell-v19",
     supabase: Object.freeze({
       enabled: false,
       projectRef: null,
@@ -78,7 +78,7 @@ export function validateEnvironment(environment) {
   }
   if (environment.name === "staging") {
     if (environment.basePath !== "/Flowday-Staging/") errors.push("Staging Base Path 不正確");
-    if (environment.cacheName !== "flowday-staging-shell-v18") {
+    if (environment.cacheName !== "flowday-staging-shell-v19") {
       errors.push("Staging Cache 名稱未隔離");
     }
     if (environment.serviceWorkerScope !== "/Flowday-Staging/") {

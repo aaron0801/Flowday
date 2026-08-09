@@ -1,5 +1,5 @@
 import { APP_METADATA } from "../metadata.js";
-import { ENTITY_TYPES } from "./schema.js";
+import { ENTITY_TYPES, LOCAL_DB_SCHEMA_VERSION } from "./schema.js";
 import { sha256, stableJson } from "./checksum.js";
 
 export const BACKUP_FORMAT_VERSION = 1;
@@ -14,6 +14,39 @@ const PRIVATE_FIELDS = new Set([
   "password",
   "secret",
 ]);
+
+function activeRows(rows = []) {
+  return Array.isArray(rows) ? rows.filter((row) => !row?.deleted_at) : [];
+}
+
+function backupSummary(backup = {}) {
+  const entities = backup.entities ?? {};
+  const things = activeRows(entities.things);
+  const canonicalIds = new Set(things.map((thing) => thing.id));
+  const assignments = [
+    ...things.filter((thing) => thing.type === "assignment"),
+    ...activeRows(entities.assignments).filter((assignment) => !canonicalIds.has(assignment.id)),
+  ];
+  const blocks = [
+    ...activeRows(entities.item_blocks),
+    ...activeRows(entities.assignment_blocks).filter((block) => (
+      !canonicalIds.has(block.assignment_id)
+    )),
+  ];
+  return {
+    version: backup.appVersion,
+    schemaVersion: backup.schemaVersion,
+    exportedAt: backup.exportedAt,
+    courses: activeRows(entities.courses).length,
+    assignments: assignments.length,
+    exams: things.filter((thing) => thing.type === "exam").length,
+    things: things.length,
+    assignmentBlocks: blocks.length,
+    entityCounts: Object.fromEntries(
+      ENTITY_TYPES.map((type) => [type, activeRows(entities[type]).length]),
+    ),
+  };
+}
 
 function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize);
@@ -33,7 +66,7 @@ export async function createBackup(repository, {
   );
   const payload = {
     formatVersion: BACKUP_FORMAT_VERSION,
-    schemaVersion: 2,
+    schemaVersion: LOCAL_DB_SCHEMA_VERSION,
     appVersion: APP_METADATA.appVersion,
     exportedAt,
     entities,
@@ -52,20 +85,17 @@ export async function inspectBackup(input) {
   const calculated = await sha256(stableJson(payload));
   const incompatibleFields = Object.keys(backup.entities ?? {})
     .filter((key) => !ENTITY_TYPES.includes(key));
+  const schemaVersion = Number(backup.schemaVersion);
   return {
     valid: checksum === calculated
       && backup.formatVersion === BACKUP_FORMAT_VERSION
-      && backup.schemaVersion <= 2,
+      && Number.isInteger(schemaVersion)
+      && schemaVersion >= 1
+      && schemaVersion <= LOCAL_DB_SCHEMA_VERSION,
     checksum,
     calculatedChecksum: calculated,
     incompatibleFields,
-    summary: {
-      version: backup.appVersion,
-      exportedAt: backup.exportedAt,
-      courses: backup.entities?.courses?.length ?? 0,
-      assignments: backup.entities?.assignments?.length ?? 0,
-      assignmentBlocks: backup.entities?.assignment_blocks?.length ?? 0,
-    },
+    summary: backupSummary(backup),
     backup,
   };
 }

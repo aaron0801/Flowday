@@ -7,8 +7,11 @@ import {
   normalizePrivateEntity,
 } from "./schema.js";
 
-export function localDatabaseName(appId = RUNTIME_CONFIG.appId) {
-  return `${appId}:flowday-local-v${LOCAL_DB_SCHEMA_VERSION}`;
+export function localDatabaseName(
+  appId = RUNTIME_CONFIG.appId,
+  schemaVersion = LOCAL_DB_SCHEMA_VERSION,
+) {
+  return `${appId}:flowday-local-v${schemaVersion}`;
 }
 
 function requestResult(request) {
@@ -55,7 +58,7 @@ function createSchema(database) {
 
   const journal = database.createObjectStore(LOCAL_STORES.migrationJournal, { keyPath: "key" });
   journal.createIndex("accountId", "accountId");
-  journal.createIndex("checksum", "checksum", { unique: true });
+  journal.createIndex("accountChecksum", ["accountId", "checksum"], { unique: true });
 
   const trash = database.createObjectStore(LOCAL_STORES.trash, { keyPath: "key" });
   trash.createIndex("accountId", "accountId");
@@ -65,7 +68,7 @@ function createSchema(database) {
   drafts.createIndex("accountId", "accountId");
 }
 
-export function openLocalDatabase({
+function openTargetDatabase({
   indexedDB = globalThis.indexedDB,
   appId = RUNTIME_CONFIG.appId,
 } = {}) {
@@ -82,6 +85,122 @@ export function openLocalDatabase({
       once: true,
     });
   });
+}
+
+function openExistingDatabase(indexedDB, name) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    let missing = false;
+    request.addEventListener("upgradeneeded", (event) => {
+      missing = event.oldVersion === 0;
+      request.transaction?.abort();
+    }, { once: true });
+    request.addEventListener("success", () => resolve(request.result), { once: true });
+    request.addEventListener("error", () => {
+      if (missing && request.error?.name === "AbortError") {
+        resolve(null);
+        return;
+      }
+      reject(request.error);
+    }, { once: true });
+    request.addEventListener("blocked", () => {
+      reject(new Error("Legacy IndexedDB inspection is blocked"));
+    }, { once: true });
+  });
+}
+
+async function readDatabaseSnapshot(database) {
+  const storeNames = Object.values(LOCAL_STORES)
+    .filter((storeName) => database.objectStoreNames.contains(storeName));
+  if (!storeNames.length) return {};
+  const transaction = database.transaction(storeNames, "readonly");
+  const entries = await Promise.all(storeNames.map(async (storeName) => [
+    storeName,
+    await requestResult(transaction.objectStore(storeName).getAll()),
+  ]));
+  await transactionDone(transaction);
+  return Object.fromEntries(entries);
+}
+
+async function copyLegacyDatabase({
+  indexedDB,
+  appId,
+  target,
+  sourceVersion,
+}) {
+  const sourceName = localDatabaseName(appId, sourceVersion);
+  const markerKey = `system|local-schema-copy:${sourceName}`;
+  const markerTransaction = target.transaction(LOCAL_STORES.metadata, "readonly");
+  const marker = await requestResult(
+    markerTransaction.objectStore(LOCAL_STORES.metadata).get(markerKey),
+  );
+  await transactionDone(markerTransaction);
+  if (marker?.status === "completed") return marker;
+
+  const source = await openExistingDatabase(indexedDB, sourceName);
+  if (!source) return null;
+  try {
+    const snapshot = await readDatabaseSnapshot(source);
+    const rowCount = Object.values(snapshot)
+      .reduce((total, rows) => total + rows.length, 0);
+    if (!rowCount) return null;
+
+    const storeNames = Object.keys(snapshot)
+      .filter((storeName) => target.objectStoreNames.contains(storeName));
+    const transaction = target.transaction(
+      [...new Set([...storeNames, LOCAL_STORES.metadata])],
+      "readwrite",
+    );
+    for (const storeName of storeNames) {
+      const store = transaction.objectStore(storeName);
+      for (const row of snapshot[storeName]) store.put(structuredClone(row));
+    }
+    const completedAt = new Date().toISOString();
+    const completedMarker = {
+      key: markerKey,
+      accountId: null,
+      value: {
+        status: "completed",
+        sourceName,
+        sourceVersion,
+        targetVersion: LOCAL_DB_SCHEMA_VERSION,
+        rowCount,
+        completedAt,
+      },
+      status: "completed",
+      sourceName,
+      sourceVersion,
+      targetVersion: LOCAL_DB_SCHEMA_VERSION,
+      rowCount,
+      updatedAt: completedAt,
+    };
+    transaction.objectStore(LOCAL_STORES.metadata).put(completedMarker);
+    await transactionDone(transaction);
+    return completedMarker;
+  } finally {
+    source.close();
+  }
+}
+
+export async function openLocalDatabase({
+  indexedDB = globalThis.indexedDB,
+  appId = RUNTIME_CONFIG.appId,
+} = {}) {
+  const target = await openTargetDatabase({ indexedDB, appId });
+  try {
+    if (LOCAL_DB_SCHEMA_VERSION >= 3) {
+      await copyLegacyDatabase({
+        indexedDB,
+        appId,
+        target,
+        sourceVersion: 2,
+      });
+    }
+    return target;
+  } catch (error) {
+    target.close();
+    throw error;
+  }
 }
 
 export class FlowdayLocalDatabase {
@@ -504,10 +623,12 @@ export class FlowdayLocalDatabase {
   async findMigrationByChecksum(checksum) {
     const transaction = this.database.transaction(LOCAL_STORES.migrationJournal, "readonly");
     const row = await requestResult(
-      transaction.objectStore(LOCAL_STORES.migrationJournal).index("checksum").get(checksum),
+      transaction.objectStore(LOCAL_STORES.migrationJournal)
+        .index("accountChecksum")
+        .get([this.accountId, checksum]),
     );
     await transactionDone(transaction);
-    return row?.accountId === this.accountId ? row : null;
+    return row ?? null;
   }
 
   async putDraft(id, value) {

@@ -1,4 +1,46 @@
 const DAY_MS = 86_400_000;
+const DATE_FORMATS = new Set(["month-day", "year-month-day", "iso"]);
+let datePreferences = {
+  timeZone: "system",
+  dateFormat: "month-day",
+};
+
+function validTimeZone(value) {
+  if (!value || value === "system") return "system";
+  try {
+    new Intl.DateTimeFormat("zh-TW", { timeZone: value }).format(new Date(0));
+    return value;
+  } catch {
+    return "system";
+  }
+}
+
+function configuredTimeZone() {
+  return datePreferences.timeZone === "system" ? undefined : datePreferences.timeZone;
+}
+
+function datePartsInTimeZone(value) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: configuredTimeZone(),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function configureDatePreferences(value = {}) {
+  datePreferences = {
+    timeZone: validTimeZone(value.timeZone),
+    dateFormat: DATE_FORMATS.has(value.dateFormat) ? value.dateFormat : "month-day",
+  };
+  return { ...datePreferences };
+}
+
+export function currentDatePreferences() {
+  return { ...datePreferences };
+}
 
 function asDate(value) {
   if (value instanceof Date) return new Date(value.getTime());
@@ -12,8 +54,13 @@ function asDate(value) {
 }
 
 export function localDateKey(date = new Date()) {
+  if (typeof date === "string") {
+    const literal = date.match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/)?.[1];
+    if (literal) return literal;
+  }
   const value = asDate(date);
   if (Number.isNaN(value.getTime())) return "";
+  if (configuredTimeZone()) return datePartsInTimeZone(value);
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
@@ -38,9 +85,14 @@ export function parseLocalDate(value) {
 export function formatLocalDate(value, options = {}) {
   const date = asDate(value);
   if (Number.isNaN(date.getTime())) return "";
+  if (!Object.keys(options).length && datePreferences.dateFormat === "iso") {
+    return localDateKey(value);
+  }
+  const preferredOptions = datePreferences.dateFormat === "year-month-day"
+    ? { year: "numeric", month: "numeric", day: "numeric" }
+    : { month: "numeric", day: "numeric" };
   return new Intl.DateTimeFormat("zh-TW", {
-    month: "numeric",
-    day: "numeric",
+    ...preferredOptions,
     ...options,
   }).format(date);
 }
@@ -108,6 +160,7 @@ export function remainingLabel(value, status = "") {
 
 export function todayHeading(reference = new Date()) {
   return new Intl.DateTimeFormat("zh-TW", {
+    timeZone: configuredTimeZone(),
     month: "long",
     day: "numeric",
     weekday: "long",
@@ -115,7 +168,13 @@ export function todayHeading(reference = new Date()) {
 }
 
 export function greeting(reference = new Date()) {
-  const hour = reference.getHours();
+  const hour = configuredTimeZone()
+    ? Number(new Intl.DateTimeFormat("en-US", {
+        timeZone: configuredTimeZone(),
+        hour: "2-digit",
+        hourCycle: "h23",
+      }).format(reference))
+    : reference.getHours();
   if (hour < 5) return "夜深了";
   if (hour < 11) return "早安";
   if (hour < 14) return "午安";
