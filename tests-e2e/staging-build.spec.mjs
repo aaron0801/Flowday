@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { access } from "node:fs/promises";
+import { resolve } from "node:path";
 
 const previewBase = process.env.FLOWDAY_STAGING_PREVIEW_URL;
 const expectedCommit = process.env.FLOWDAY_EXPECTED_COMMIT;
+const artifactRoot = process.env.FLOWDAY_TEST_ROOT;
+
+function appShellPaths(worker) {
+  const source = worker.match(/const APP_SHELL = (\[[\s\S]*?\]);/)?.[1];
+  if (!source) throw new Error("Staging Service Worker 缺少 APP_SHELL");
+  return JSON.parse(source);
+}
 
 test.describe("Flowday Staging build", () => {
   test.skip(!previewBase, "只有 staging artifact 預覽時執行");
@@ -39,6 +48,32 @@ test.describe("Flowday Staging build", () => {
     expect(worker).toContain('CACHE_NAME = "flowday-staging-shell-v19"');
     expect(worker).toContain('APP_SCOPE = "/Flowday-Staging/"');
     expect(worker).toContain("isOAuthCallback");
+    const shellPaths = appShellPaths(worker);
+    expect(shellPaths).not.toContain("./.nojekyll");
+    for (const path of [
+      "./",
+      "./index.html",
+      "./manifest.webmanifest",
+      "./offline.html",
+      "./css/pages.css",
+      "./js/app.js",
+      "./icons/flowday-icon-192.png",
+      "./icons/flowday-icon-512.png",
+      "./icons/apple-touch-icon.png",
+      "./data/school-calendars/stust-115.json",
+    ]) {
+      expect(shellPaths).toContain(path);
+    }
+    const missingShellAssets = [];
+    for (let index = 0; index < shellPaths.length; index += 16) {
+      const responses = await Promise.all(shellPaths.slice(index, index + 16).map(async (path) => {
+        const response = await page.request.get(new URL(path, previewBase).href);
+        return response.ok() ? null : { path, status: response.status() };
+      }));
+      missingShellAssets.push(...responses.filter(Boolean));
+    }
+    expect(missingShellAssets).toEqual([]);
+    if (artifactRoot) await access(resolve(artifactRoot, ".nojekyll"));
     expect(metadata).toContain('appVersion: "0.4.0"');
     expect(metadata).toContain('buildId: "20260809-001"');
     expect(metadata).toMatch(/gitCommit: "[0-9a-f]{40}"/);

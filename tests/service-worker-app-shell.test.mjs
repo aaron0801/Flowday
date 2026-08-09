@@ -95,3 +95,10 @@ test("建置使用環境專屬 shell cache family，Production 不會清除 Stag
   assert.doesNotMatch(build, /cachePrefix\s*=\s*`\$\{environmentConfig\.appId\}-`/);
   assert.match(workerSource, /CACHE_PREFIX = "flowday-local-shell-"/);
 });
+
+test("建置保留 Pages 的 .nojekyll，但只從 App Shell 精確排除該檔案", async () => {
+  const build = await readFile(new URL("scripts/build.mjs", root), "utf8");
+  assert.match(build, /const paths = \[[\s\S]*?"\.nojekyll"[\s\S]*?\];/);
+  assert.match(build, /\.filter\(\(path\) => path !== "\.nojekyll"\)/);
+  assert.doesNotMatch(build, /\.filter\(\(path\) => !path\.startsWith\("\."\)\)/);
+});

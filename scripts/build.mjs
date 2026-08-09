@@ -101,6 +101,7 @@ async function listFiles(directory, relative = "") {
 
 const shellFiles = (await listFiles(output))
   .filter((path) => path !== "service-worker.js")
+  .filter((path) => path !== ".nojekyll")
   .filter((path) => !path.startsWith(".git"))
   .map((path) => `./${path}`)
   .sort();
