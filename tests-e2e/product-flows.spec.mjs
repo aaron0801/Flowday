@@ -17,22 +17,17 @@ test.afterEach(async ({ page }) => {
 async function enterDemo(page, route = "#/") {
   await page.goto(`/${route}`);
   await page.waitForLoadState("domcontentloaded");
-  await page.waitForFunction(() => {
-    if (document.querySelector(".bottom-nav")) return true;
-    return [...document.querySelectorAll("button")].some((button) =>
-      ["建立空白帳號", "進入 Flowday"].includes(button.textContent.trim()));
-  });
+  await page.waitForFunction(() => document.querySelector("#app")?.childElementCount > 0);
   const legacyEmpty = page.getByRole("button", { name: "建立空白帳號" });
-  if (await legacyEmpty.isVisible().catch(() => false)) await legacyEmpty.click();
-  if (!await page.locator(".bottom-nav").isVisible().catch(() => false)) {
-    await page.getByRole("button", { name: "進入 Flowday" }).waitFor({ state: "visible" });
+  if (await legacyEmpty.isVisible().catch(() => false)) {
+    await legacyEmpty.click();
+    await expect(page.getByRole("button", { name: "進入 Flowday" })).toBeVisible();
   }
   const firstUse = page.getByRole("button", { name: "進入 Flowday" });
   if (await firstUse.isVisible().catch(() => false)) {
     await page.getByRole("radio", { name: /載入示範資料/ }).check();
     await firstUse.click();
     await expect(firstUse).toBeHidden();
-    await expect(page.locator(".bottom-nav")).toBeVisible();
   }
   await expect(page.locator("#app")).not.toBeEmpty();
 }
@@ -93,11 +88,11 @@ test("課程列表與格狀模式、設定八分類及通知勿擾可操作", as
   await expect(page.locator(".settings-index-row")).toHaveCount(8);
   await page.screenshot({ path: testInfo.outputPath("settings-home.png"), fullPage: true });
   await page.getByRole("link", { name: /通知與提醒/ }).click();
-  await expect(page.getByText("勿擾時間")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "勿擾時間" })).toBeVisible();
   await page.getByLabel("開始").fill("21:30");
   await page.getByLabel("結束").fill("07:30");
-  await page.getByRole("button", { name: "儲存提醒設定" }).click();
-  await expect(page.getByText("提醒與勿擾時間已儲存")).toBeVisible();
+  await page.getByRole("button", { name: "儲存勿擾時間" }).click();
+  await expect(page.getByText("勿擾時間已儲存")).toBeVisible();
   await noOverflow(page);
 });
 
@@ -185,7 +180,10 @@ test("320px 首次使用、大字體與空白帳號選擇不溢位", async ({ pa
   await noOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("first-use-320-large-text.png"), fullPage: true });
   const legacyEmpty = page.getByRole("button", { name: "建立空白帳號" });
-  if (await legacyEmpty.isVisible().catch(() => false)) await legacyEmpty.click();
+  if (await legacyEmpty.isVisible().catch(() => false)) {
+    await legacyEmpty.click();
+    await expect(page.getByRole("button", { name: "進入 Flowday" })).toBeVisible();
+  }
   const enter = page.getByRole("button", { name: "進入 Flowday" });
   if (await enter.isVisible().catch(() => false)) {
     await page.getByRole("radio", { name: /建立空白帳號/ }).check();
@@ -241,5 +239,31 @@ test("淺色、深色與大字體皆不產生水平溢位", async ({ page }) => 
   await noOverflow(page);
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.reload();
+  await noOverflow(page);
+});
+
+test("搜尋中控、收件匣與考試使用正式 route 且中文輸入不重建欄位", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await enterDemo(page, "#/more");
+  await page.getByRole("button", { name: /搜尋 Flowday/ }).click();
+  const dialog = page.getByRole("dialog", { name: "搜尋 Flowday" });
+  const input = dialog.getByRole("searchbox", { name: "搜尋作業、課程、老師、教室、考試、校務與內容" });
+  await input.evaluate((element) => {
+    element.dataset.nodeIdentity = "composition-preserved";
+    element.dispatchEvent(new CompositionEvent("compositionstart", { data: "作" }));
+    element.value = "作業";
+    element.dispatchEvent(new InputEvent("input", { data: "業", inputType: "insertCompositionText" }));
+    element.dispatchEvent(new CompositionEvent("compositionend", { data: "作業" }));
+  });
+  await expect(input).toHaveAttribute("data-node-identity", "composition-preserved");
+  await expect(dialog.getByText(/找到 \d+ 項|沒有符合這個查詢的內容/)).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("command-center.png") });
+  await dialog.getByRole("button", { name: "關閉" }).click();
+
+  await page.goto("/#/inbox");
+  await expect(page.getByRole("heading", { name: "收件匣", exact: true })).toBeVisible();
+  await noOverflow(page);
+  await page.goto("/#/exams");
+  await expect(page.getByRole("heading", { name: "考試", exact: true })).toBeVisible();
   await noOverflow(page);
 });

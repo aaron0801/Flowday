@@ -1,7 +1,16 @@
 node_modules/
 dist/
+build/
+coverage/
+.cache/
+tmp/
+temp/
 playwright-report/
 test-results/
+screenshots/
+traces/
+browser-profile/
+browser-profiles/
 .DS_Store
 .env
 .env.*

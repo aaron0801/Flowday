@@ -49,6 +49,52 @@ function healthyState() {
   };
 }
 
+function healthyRuntime(overrides = {}) {
+  const metadata = new Map([["schema3EntityMigration", { ok: true }]]);
+  const runtime = {
+    accountId: "user-a",
+    offline: true,
+    config: {
+      cloudDbSchema: 1,
+      supabase: { enabled: false },
+    },
+    authState: { status: "disabled" },
+    schema3Migration: { ok: true },
+    repository: {
+      snapshot: () => ({
+        courses: [{ id: "course-1", name: "課程" }],
+        things: [{
+          id: "thing-1",
+          type: "assignment",
+          course_id: "course-1",
+          title: "作業",
+          status: "in-progress",
+          due_date: "2026-07-30",
+          due_time: "23:59",
+        }],
+        assignment_details: [{ id: "thing-1", thing_id: "thing-1" }],
+        item_blocks: [{ id: "block-1", thing_id: "thing-1", block_type: "task" }],
+      }),
+    },
+    local: {
+      async putMetadata(id, value) {
+        metadata.set(id, structuredClone(value));
+      },
+      async getMetadata(id) {
+        return structuredClone(metadata.get(id) ?? null);
+      },
+      async listOutbox() {
+        return [];
+      },
+      async listConflicts() {
+        return [];
+      },
+    },
+    sync: null,
+  };
+  return Object.assign(runtime, overrides);
+}
+
 beforeEach(() => {
   delete globalThis.window;
   __resetDiagnosticsForTests();
@@ -130,6 +176,59 @@ test("健康檢查正常資料回傳正常", async () => {
   });
   assert.equal(result.status, "正常");
   assert.equal(result.summary.error, 0);
+});
+
+test("Runtime 健康檢查會實際探測 IndexedDB、Schema 3 與 canonical 關聯", async () => {
+  const result = await runSystemHealthCheck({
+    state: healthyState(),
+    runtime: healthyRuntime(),
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  assert.equal(result.status, "正常");
+  assert.equal(result.checks.find((item) => item.id === "indexeddb-read-write").ok, true);
+  assert.equal(result.checks.find((item) => item.id === "schema3-migration").ok, true);
+  assert.equal(result.checks.find((item) => item.id === "canonical-relations").ok, true);
+});
+
+test("Outbox 尚有 Schema 3 變更時不得把 synced 當成健康", async () => {
+  const runtime = healthyRuntime({
+    offline: false,
+    config: { cloudDbSchema: 1, supabase: { enabled: true } },
+    authState: { status: "authenticated" },
+    sync: { state: () => ({ status: "synced" }) },
+  });
+  runtime.local.listOutbox = async () => [{
+    entityType: "things",
+    entityId: "thing-1",
+    status: "pending",
+  }];
+  const result = await runSystemHealthCheck({
+    state: healthyState(),
+    runtime,
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  assert.equal(result.status, "發現問題");
+  assert.equal(result.checks.find((item) => item.id === "sync-status-consistency").ok, false);
+  assert.equal(result.checks.find((item) => item.id === "cloud-schema-compatibility").ok, false);
+});
+
+test("健康檢查會找出 Schema 3 orphan block", async () => {
+  const runtime = healthyRuntime();
+  runtime.repository.snapshot = () => ({
+    courses: [],
+    things: [],
+    item_blocks: [{ id: "orphan", thing_id: "missing", block_type: "task" }],
+  });
+  const result = await runSystemHealthCheck({
+    state: healthyState(),
+    runtime,
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  assert.equal(result.status, "發現問題");
+  assert.equal(result.checks.find((item) => item.id === "canonical-relations").ok, false);
 });
 
 test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => {

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { parseAssignmentText } from "../js/parser/assignment-parser.js";
+import { MAX_SOURCE_LENGTH } from "../js/parser/parser-version.js";
 
 const reference = new Date(2026, 6, 24, 20, 0);
 const courses = [
@@ -273,11 +274,11 @@ const noiseCases = [
 ];
 
 const longCases = [
-  `作業：長文報告\n${"內容".repeat(3000)}`,
-  `英文簡報\n${"資料、".repeat(1700)}`,
-  `家具模型\n${"模型上色。".repeat(1200)}`,
-  `社區提案\n${"訪談紀錄\n".repeat(1200)}`,
-  `<img src=x onerror=alert(1)>${"安全文字".repeat(1300)}`,
+  `作業：長文報告\n${"內容".repeat(5500)}`,
+  `英文簡報\n${"資料、".repeat(3500)}`,
+  `家具模型\n${"模型上色。".repeat(2200)}`,
+  `社區提案\n${"訪談紀錄\n".repeat(2200)}`,
+  `<img src=x onerror=alert(1)>${"安全文字".repeat(2600)}`,
 ];
 
 function addSchemaCases(label, cases, verify = () => {}) {
@@ -330,7 +331,7 @@ addSchemaCases("雜訊與非作業", noiseCases, (result) => {
 });
 addSchemaCases("超長內容", longCases, (result) => {
   assert.equal(result.truncated, true);
-  assert.equal(result.normalizedText.length <= 5000, true);
+  assert.equal(result.normalizedText.length <= MAX_SOURCE_LENGTH, true);
 });
 
 test("空白文字不建立候選作業", () => {
@@ -355,8 +356,8 @@ test("同義詞正規化與去重", () => {
   assert.ok(result.assignments[0].deliverables.every((item) => item.sourceTexts.length >= 1));
 });
 
-test("5000 字 Parser 效能沒有明顯阻塞", () => {
-  const source = `家具設計期末模型，明天交 PDF。${"整理資料、製作模型、拍攝作品。".repeat(220)}`.slice(0, 5000);
+test("10000 字 Parser 效能沒有明顯阻塞", () => {
+  const source = `家具設計期末模型，明天交 PDF。${"整理資料、製作模型、拍攝作品。".repeat(500)}`.slice(0, MAX_SOURCE_LENGTH);
   const started = performance.now();
   const result = parse(source);
   const duration = performance.now() - started;

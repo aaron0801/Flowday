@@ -18,10 +18,10 @@ test("主要 route、診斷資訊與安全模式使用同一份 route 定義", (
 
 test("版本 metadata 與 Service Worker cache 名稱一致", async () => {
   const worker = await readFile(new URL("service-worker.js", root), "utf8");
-  assert.equal(APP_METADATA.appVersion, "0.3.0");
-  assert.equal(APP_METADATA.buildId, "20260727-001");
+  assert.equal(APP_METADATA.appVersion, "0.4.0");
+  assert.equal(APP_METADATA.buildId, "20260809-001");
   assert.equal(APP_METADATA.gitCommit, "development");
-  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-local-shell-v18");
+  assert.equal(APP_METADATA.serviceWorkerCache, "flowday-local-shell-v19");
   assert.equal(APP_METADATA.schoolCalendarSchemaVersion, 1);
   assert.equal(APP_METADATA.schoolCalendarDataVersion, "stust-115-v1");
   assert.match(APP_METADATA.gitCommit, /^(development|[0-9a-f]{7,40})$/);
@@ -51,7 +51,7 @@ test("版本化 metadata 與 Service Worker 註冊避免沿用舊 PWA 快取", a
     "js/diagnostics/health-check.js",
     "js/diagnostics/report.js",
   ].map((path) => readFile(new URL(path, root), "utf8")));
-  metadataConsumers.forEach((source) => assert.match(source, /metadata\.js\?v=18/));
+  metadataConsumers.forEach((source) => assert.match(source, /metadata\.js\?v=19/));
   assert.match(
     registration,
     /serviceWorkerPath}\?v=\$\{encodeURIComponent\(RUNTIME_CONFIG\.cacheName\)\}/,
@@ -61,7 +61,7 @@ test("版本化 metadata 與 Service Worker 註冊避免沿用舊 PWA 快取", a
   assert.match(registration, /未儲存|hasUnsavedGuard/);
   assert.match(registration, /衝突|conflicts/);
   assert.match(bootstrap, /initializeServiceWorkerRegistration\(\)/);
-  assert.match(worker, /\.\/js\/metadata\.js\?v=18/);
+  assert.match(worker, /\.\/js\/metadata\.js\?v=19/);
 });
 
 test("Service Worker App Shell 包含恢復與診斷核心", async () => {

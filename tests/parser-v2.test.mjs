@@ -39,6 +39,25 @@ test("既有作業更新會先提供比對候選，不直接建立名為更新�
   assert.notEqual(result.assignments[0].title.value, "更新");
 });
 
+test("既有作業比對不會因空標題或相近字數誤選無關作業", () => {
+  const unrelated = [{
+    id: "assignment-unrelated",
+    title: "家具模型",
+    courseId: null,
+    status: "進行中",
+  }];
+  const emptyTitle = parseAssignmentText("下週三先討論，之後再公告。", {
+    reference,
+    assignments: unrelated,
+  });
+  const sameLength = parseAssignmentText("品牌設計延期到 8/3", {
+    reference,
+    assignments: unrelated,
+  });
+  assert.deepEqual(emptyTitle.existingAssignmentMatches, []);
+  assert.deepEqual(sameLength.existingAssignmentMatches, []);
+});
+
 test("否定與已上傳不用重傳不會建立交付項目", () => {
   const result = parseAssignmentText("家具設計模型補充：PDF 已上傳不用重傳，只要補充說明。", {
     reference,

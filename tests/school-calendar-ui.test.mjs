@@ -15,9 +15,9 @@ test("校務行事曆主 route 已註冊", () => {
   assert.equal(REQUIRED_ROUTE_NAMES.includes("school-calendar"), true);
 });
 
-test("校務行事曆不新增第五個底部導覽項目", async () => {
+test("校務行事曆不獨占底部導覽，v0.4 維持五個主要入口", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
-  assert.equal((html.match(/class="nav-item/g) ?? []).length, 4);
+  assert.equal((html.match(/class="nav-item/g) ?? []).length, 5);
   assert.doesNotMatch(html, /data-route="school-calendar"/);
 });
 

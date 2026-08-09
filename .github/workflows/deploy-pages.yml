@@ -34,10 +34,19 @@ jobs:
       - name: Run unit and static tests
         run: npm test
 
+      - name: Scan tracked files for secrets
+        run: npm run test:secrets
+
       - name: Build isolated staging app
         run: npm run build:staging
         env:
           FLOWDAY_GIT_COMMIT: ${{ github.sha }}
+
+      - name: Install Playwright WebKit
+        run: npx playwright install --with-deps webkit
+
+      - name: Run browser reliability gate
+        run: npm run test:browser -- --workers=1
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

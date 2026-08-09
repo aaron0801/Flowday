@@ -1,6 +1,6 @@
 # Flowday
 
-Flowday 是一個以「作業專案」為核心、iPhone-first 的大學生 Local-first Cloud PWA。版本 0.3.0 以 IndexedDB 作為本機正式資料來源，加入 Google OAuth、Supabase 同步 Outbox、明確衝突處理、舊資料遷移、備份、垃圾桶、通知中心及完整的 staging／production 隔離。正式 Flowday 站仍維持 0.2.1；0.3.0 只部署至 Staging。
+Flowday 是一個以「事情」為核心、iPhone-first 的大學生 Local-first Cloud PWA。版本 0.4.0 統一作業、課程、專案、考試、收件匣與行事曆資料模型，並以 IndexedDB Local Schema 3、Supabase Cloud Schema 2、Outbox、Tombstone 與 revision conflict 保護離線及跨裝置資料。本分支仍是未部署的封版候選。
 
 ## 啟動方式
 
@@ -57,9 +57,9 @@ http://localhost:4173
 - 課程內快速貼上／手動新增，以及所有課程選擇器內直接建立課程
 - 自訂底部抽屜、確認視窗、錯誤提示與空狀態
 - 集中式安全操作層，涵蓋防重複提交、逾時、過期結果取消、交易回復與安全重試
-- 原生 IndexedDB Local DB Schema 2，依 app id 與帳號 namespace 隔離 entity、Outbox、衝突、復原點、遷移紀錄與垃圾桶
+- 原生 IndexedDB Local DB Schema 3，依 app id 與帳號 namespace 隔離 entity、Outbox、衝突、復原點、遷移紀錄與垃圾桶
 - Google OAuth PKCE、Session restore／refresh、取消與錯誤復原，以及有完整本機快取時的離線進入
-- Supabase Cloud DB Schema 1 migration、RLS、不可變 user_id／created_at、revision trigger、Tombstone 與原子 mutation RPC
+- Supabase Cloud DB Schema 2 additive migration、RLS、不可變 user_id／created_at、revision trigger、Tombstone 與原子 mutation RPC
 - Local-first Outbox：本機先寫、立即更新畫面、背景同步、逾時重試、Realtime 輔助與 focus refresh
 - 同步衝突不採無聲覆蓋；支援雲端、本機與安全三方合併，成功後重新載入中央狀態
 - v0.2.1 舊資料盤點、checksum、migration journal、lastKnownGood、預覽與不重複遷移
@@ -73,7 +73,7 @@ http://localhost:4173
 - 首頁最多三筆校務提醒，支援已處理、稍後提醒、隱藏、恢復及事件個別提醒
 - Apple Calendar `.ics` 單一事件、目前學期與全學年匯出，使用穩定 UID、全天區間與 VALARM
 - 官方校務資料與使用者狀態分離；離線仍可查看、篩選、更新狀態與匯出已載入事件
-- 集中式版本與建置資訊：App 0.3.0、Build 20260727-001、Parser 2.0.0、Staging Service Worker flowday-staging-shell-v18
+- 集中式版本與建置資訊：App 0.4.0、Build 20260809-001、Parser 2.0.0、Staging Service Worker flowday-staging-shell-v19
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
 - 192px／512px／Apple Touch Icon、Manifest、Service Worker、App Shell 與離線頁
@@ -81,7 +81,7 @@ http://localhost:4173
 ## 資料、安全與已知限制
 
 - 作業、課程、作業項目、偏好、校務個人狀態與通知規則先寫入 IndexedDB，再由 Outbox 同步；`localStorage` 不再是正式作業資料來源。
-- Supabase migration 位於 `supabase/migrations/`。Cloud Schema 1 與兩個安全修正已套用至 `flowday-dev`；靜態測試、可回滾遠端交易測試及 anonymous Publishable Key 測試已通過。兩個真實 Google 帳號的 OAuth／PostgREST 交叉存取仍須在 Staging 驗收。
+- Supabase migration 位於 `supabase/migrations/`。Cloud Schema 2 已以 additive migration 套用至 `flowday-dev`；RLS、關聯 Trigger、索引、原子 RPC、anonymous 隔離與雙帳號交叉存取已驗證。真實 Google OAuth 回跳與實體 iPhone 仍須在 Staging 驗收。
 - Staging 使用公開 Publishable Key；Repository 不包含 service role、資料庫密碼、Google Client Secret、OAuth Token 或 Supabase Session。
 - 規則式 Parser 2.0 能區分新增、更新、延期、取消、課程／校務公告與否定句，但不能保證理解所有老師公告；不確定內容仍需人工確認。
 - AI provider 介面已建立但 `aiParserEnabled=false`，沒有 Gemini Key，也不會從前端呼叫 AI。
@@ -131,7 +131,7 @@ tests/                     日期、中央 state 與 parser 測試
 1. 以兩個真實 Google 測試帳號驗證 OAuth、PostgREST RLS、衝突、刪除個人雲端資料、離線修改與重新連線。
 2. 以兩台裝置驗證 Realtime 與回到前景後的完整同步。
 3. 在實體 iPhone Safari 與 standalone 驗證 OAuth callback、中文鍵盤、Sheet footer、VoiceOver、Dynamic Type、安全區、背景返回與 PWA 更新。
-4. 完成上述驗收前，只能把 0.3.0 視為 Staging 候選，不得更新正式 `/Flowday/`。
+4. 完成上述驗收前，只能把 0.4.0 視為未部署候選，不得更新正式 `/Flowday/`。
 
 ## 自動化測試
 
@@ -142,7 +142,7 @@ npm run test:secrets
 npm run build:staging
 ```
 
-版本 0.3.0 保留全部 Parser regression，並涵蓋環境隔離、Auth callback、Session restore、IndexedDB 帳號隔離、原子本機交易、Outbox、衝突、Tombstone、備份校驗、遷移去重、通知勿擾、RLS SQL 靜態規則、校務資料、ICS、離線 App Shell、safe-area、320–430px WebKit 與 100／300／1000 筆資料效能測試。測試種類與無法自動證明的項目記錄於 [docs/v0.3.0-operations.md](docs/v0.3.0-operations.md)。
+版本 0.4.0 保留全部 Parser regression，並涵蓋統一 Thing、Assignment／Course／Project、Inbox、Command Center、Calendar／Semester／Week、環境隔離、IndexedDB 帳號隔離、Outbox、Conflict、Tombstone、Backup、Cloud Schema 2、離線 App Shell、safe-area 與大量資料效能測試。測試邊界記錄於 [docs/v0.4.0-testing.md](docs/v0.4.0-testing.md)。
 
 ## 校務行事曆資料來源
 

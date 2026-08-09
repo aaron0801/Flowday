@@ -6,6 +6,7 @@ import { FlowdayRepository } from "../js/data/repository.js";
 import {
   inspectLegacyData,
   migrateLegacyData,
+  needsLegacyMigrationDecision,
 } from "../js/data/legacy-migration.js";
 
 globalThis.IDBKeyRange = IDBKeyRange;
@@ -55,4 +56,41 @@ test("同一批舊資料依 checksum 只遷移一次", async () => {
   assert.equal(second.reason, "duplicate");
   assert.equal(repository.list("user_preferences").length, 1);
   local.close();
+});
+
+test("建立空白帳號後，舊相容 key 的背景更新不會再次觸發移轉", async () => {
+  const storage = memoryStorage({
+    "flowday.preferences.v1": JSON.stringify({ displayName: "小海" }),
+    "flowday.school-calendar.v1": JSON.stringify({
+      eventOverrides: {},
+      lastImportAt: "2026-08-01T00:00:00.000Z",
+    }),
+  });
+  const firstInspection = await inspectLegacyData({ storage });
+  const decision = {
+    decision: "empty",
+    checksum: firstInspection.checksum,
+    at: "2026-08-01T00:00:00.000Z",
+  };
+  storage.setItem("flowday.school-calendar.v1", JSON.stringify({
+    eventOverrides: {},
+    lastImportAt: "2026-08-02T00:00:00.000Z",
+  }));
+  const refreshedInspection = await inspectLegacyData({ storage });
+
+  assert.notEqual(refreshedInspection.checksum, firstInspection.checksum);
+  assert.equal(needsLegacyMigrationDecision(refreshedInspection, decision), false);
+});
+
+test("尚未處理或選擇稍後時，新一批舊資料仍可再次提示", async () => {
+  const inspection = { hasData: true, checksum: "new-checksum" };
+  assert.equal(needsLegacyMigrationDecision(inspection, null), true);
+  assert.equal(needsLegacyMigrationDecision(inspection, {
+    decision: "later",
+    checksum: "old-checksum",
+  }), true);
+  assert.equal(needsLegacyMigrationDecision(inspection, {
+    decision: "later",
+    checksum: "new-checksum",
+  }), false);
 });

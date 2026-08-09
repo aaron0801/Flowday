@@ -18,7 +18,7 @@ function account(id, appId = `test-${crypto.randomUUID()}`) {
 }
 
 test("IndexedDB 名稱包含 app id 與 schema 版本", () => {
-  assert.equal(localDatabaseName("flowday-staging"), "flowday-staging:flowday-local-v2");
+  assert.equal(localDatabaseName("flowday-staging"), "flowday-staging:flowday-local-v3");
 });
 
 test("本機 mutation 以單一 transaction 同時寫入 entity、outbox 與 snapshot", async () => {

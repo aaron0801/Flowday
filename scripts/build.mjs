@@ -105,7 +105,7 @@ const shellFiles = (await listFiles(output))
   .map((path) => `./${path}`)
   .sort();
 const workerSource = await readFile(resolve(root, "service-worker.js"), "utf8");
-const cachePrefix = `${environmentConfig.appId}-`;
+const cachePrefix = environmentConfig.cacheName.replace(/v\d+$/, "");
 const builtWorker = workerSource
   .replace(/const CACHE_NAME = "[^"]+";/, `const CACHE_NAME = ${JSON.stringify(environmentConfig.cacheName)};`)
   .replace(/const CACHE_PREFIX = "[^"]+";/, `const CACHE_PREFIX = ${JSON.stringify(cachePrefix)};`)

@@ -11,21 +11,16 @@ const VIEWPORTS = [
 async function openApp(page, path = "#/") {
   await page.goto(`/${path}`);
   await page.waitForLoadState("domcontentloaded");
-  await page.waitForFunction(() => {
-    if (document.querySelector(".bottom-nav")) return true;
-    return [...document.querySelectorAll("button")].some((button) =>
-      ["建立空白帳號", "進入 Flowday"].includes(button.textContent.trim()));
-  });
+  await page.waitForFunction(() => document.querySelector("#app")?.childElementCount > 0);
   const legacyEmpty = page.getByRole("button", { name: "建立空白帳號" });
   if (await legacyEmpty.isVisible().catch(() => false)) await legacyEmpty.click();
-  if (!await page.locator(".bottom-nav").isVisible().catch(() => false)) {
-    await page.getByRole("button", { name: "進入 Flowday" }).waitFor({ state: "visible" });
-  }
   const firstUse = page.getByRole("button", { name: "進入 Flowday" });
   if (await firstUse.isVisible().catch(() => false)) {
     await page.getByRole("radio", { name: /載入示範資料/ }).check();
     await firstUse.click();
-    await expect(page.locator(".bottom-nav")).toBeVisible();
+    if (["#/", "#/week", "#/assignments", "#/calendar", "#/more"].includes(path)) {
+      await expect(page.locator(".bottom-nav")).toBeVisible();
+    }
   }
   await expect(page.locator("#app")).not.toBeEmpty();
 }
@@ -39,8 +34,22 @@ async function expectNoHorizontalOverflow(page) {
   expect(overflow.body).toBeLessThanOrEqual(1);
 }
 
+async function expectNoDuplicateIds(page) {
+  const duplicateIds = await page.evaluate(() => {
+    const counts = new Map();
+    document.querySelectorAll("[id]").forEach((element) => {
+      counts.set(element.id, (counts.get(element.id) ?? 0) + 1);
+    });
+    return [...counts.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([id, count]) => ({ id, count }));
+  });
+  expect(duplicateIds).toEqual([]);
+}
+
 for (const viewport of VIEWPORTS) {
-  test(`${viewport.width}px 主頁、作業、課程、設定與校務頁無水平溢位`, async ({ page }) => {
+  test(`${viewport.width}px 主要導覽與核心子頁無水平溢位`, async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     const consoleProblems = [];
     page.on("console", (message) => {
@@ -48,13 +57,38 @@ for (const viewport of VIEWPORTS) {
     });
     page.on("pageerror", (error) => consoleProblems.push(error.message));
 
-    for (const route of ["#/", "#/assignments", "#/courses", "#/settings", "#/school-calendar"]) {
+    for (const route of [
+      "#/",
+      "#/week",
+      "#/assignments",
+      "#/calendar",
+      "#/more",
+      "#/timetable",
+      "#/inbox",
+      "#/exams",
+      "#/semesters",
+      "#/focus",
+      "#/courses",
+      "#/settings",
+      "#/school-calendar",
+    ]) {
       await openApp(page, route);
       await expectNoHorizontalOverflow(page);
+      await expectNoDuplicateIds(page);
     }
     expect(consoleProblems).toEqual([]);
   });
 }
+
+test("iPhone 橫向主要導覽與全螢幕表單仍可返回且不溢位", async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.setViewportSize({ width: 844, height: 390 });
+  for (const route of ["#/", "#/week", "#/assignments", "#/calendar", "#/more", "#/timetable", "#/exams/new", "#/quick-paste"]) {
+    await openApp(page, route);
+    await expectNoHorizontalOverflow(page);
+    await expect(page.locator("#app")).not.toBeEmpty();
+  }
+});
 
 test("390px 快速新增不預設截止日期，鍵盤表單可見", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -71,6 +105,7 @@ test("390px 快速新增不預設截止日期，鍵盤表單可見", async ({ pa
 test("390px 快速貼上使用中等高度並能辨識既有作業變更用途", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "#/quick-paste");
+  await expect(page.locator(".bottom-nav")).toBeHidden();
   const textarea = page.getByLabel("老師公告或訊息");
   const blankHeight = (await textarea.boundingBox()).height;
   expect(blankHeight).toBeLessThanOrEqual(190);
