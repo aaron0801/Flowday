@@ -15,7 +15,6 @@ export const ROUTES = Object.freeze([
   { name: "exam-detail", pattern: /^#\/exams\/([^/]+)$/ },
   { name: "exams", pattern: /^#\/exams$/ },
   { name: "inbox", pattern: /^#\/inbox$/ },
-  { name: "focus", pattern: /^#\/focus$/ },
   { name: "today-plan", pattern: /^#\/today-plan$/ },
   { name: "timetable", pattern: /^#\/timetable$/ },
   { name: "semesters", pattern: /^#\/semesters$/ },
@@ -61,7 +60,6 @@ export const REQUIRED_ROUTE_NAMES = Object.freeze([
   "exam-new",
   "exam-edit",
   "inbox",
-  "focus",
   "today-plan",
   "completed-assignments",
   "project-editor",
@@ -94,12 +92,27 @@ export const REQUIRED_ROUTE_NAMES = Object.freeze([
   "settings-about",
 ]);
 
+const LEGACY_ROUTE_REDIRECTS = Object.freeze({
+  "#/focus": "#/more",
+});
+
+export function canonicalRouteHash(hash = "#/") {
+  const value = String(hash || "#/");
+  return LEGACY_ROUTE_REDIRECTS[value] ?? value;
+}
+
 export function matchRoute(hash = "#/") {
+  const requestedHash = String(hash || "#/");
+  const canonicalHash = canonicalRouteHash(requestedHash);
   for (const route of ROUTES) {
-    const match = String(hash).match(route.pattern);
-    if (match) return { name: route.name, id: match[1] ?? null, hash: String(hash) };
+    const match = canonicalHash.match(route.pattern);
+    if (match) return {
+      name: route.name,
+      id: match[1] ?? null,
+      hash: canonicalHash,
+    };
   }
-  return { name: "not-found", id: null, hash: String(hash) };
+  return { name: "not-found", id: null, hash: canonicalHash };
 }
 
 export function isKnownHash(hash = "#/") {

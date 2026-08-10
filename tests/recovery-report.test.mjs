@@ -24,6 +24,7 @@ import {
   __resetStartupRecoveryForTests,
   beginStartupRecovery,
   markStartupFailure,
+  resolveObsoleteAuthCallbackIssues,
 } from "../js/diagnostics/startup-recovery.js";
 import { APP_METADATA } from "../js/metadata.js";
 
@@ -94,6 +95,29 @@ test("無效舊 route 會記錄並安全返回", () => {
   const result = beginStartupRecovery({ route: "#/missing?token=secret", routeKnown: false });
   assert.equal(result.routeKnown, false);
   assert.equal(getIssues().some((issue) => issue.fingerprint === "startup:invalid-route"), true);
+});
+
+test("已修復的 OAuth callback 假警告只標記恢復，不影響其他無效 route", () => {
+  window.location.hash = "#/auth/callback";
+  const callbackIssue = reportIssue({
+    type: "route-error",
+    fingerprint: "startup:invalid-route",
+    title: "上次停留的頁面已不存在",
+    reason: "無法識別路徑 #/auth/callback",
+    route: "#/auth/callback",
+  });
+  assert.equal(resolveObsoleteAuthCallbackIssues(), 1);
+  assert.equal(getIssues().find((issue) => issue.id === callbackIssue.id)?.resolved, true);
+
+  window.location.hash = "#/still-missing";
+  const otherIssue = reportIssue({
+    type: "route-error",
+    fingerprint: "startup:another-invalid-route",
+    reason: "無法識別路徑 #/still-missing",
+    route: "#/still-missing",
+  });
+  assert.equal(resolveObsoleteAuthCallbackIssues(), 0);
+  assert.equal(getIssues().find((issue) => issue.id === otherIssue.id)?.resolved, false);
 });
 
 test("診斷資訊只輸出數量，不輸出作業與老師內容", () => {

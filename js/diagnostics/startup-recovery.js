@@ -1,4 +1,4 @@
-import { reportIssue } from "./diagnostics.js";
+import { getIssues, reportIssue, resolveIssue } from "./diagnostics.js";
 import {
   clearUnfinishedOperation,
   readUnfinishedOperation,
@@ -82,6 +82,16 @@ export function beginStartupRecovery({ route = "#/", routeKnown = true } = {}) {
   writeStartup({ status: "starting", route, startedAt: new Date().toISOString() });
   if (safeMode) enterSafeMode("startup-failed");
   return { safeMode, issues, unfinishedOperation, routeKnown };
+}
+
+export function resolveObsoleteAuthCallbackIssues() {
+  const obsolete = getIssues({ resolved: false }).filter((issue) => (
+    issue.fingerprint === "startup:invalid-route"
+    && [issue.route, issue.reason, issue.technical?.summary]
+      .some((value) => String(value ?? "").includes("#/auth/callback"))
+  ));
+  obsolete.forEach((issue) => resolveIssue(issue.id, true));
+  return obsolete.length;
 }
 
 export function markStartupReady(route = "#/") {

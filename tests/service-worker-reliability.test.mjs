@@ -114,7 +114,7 @@ test("App Shell 以有限批次安裝，且只接受成功回應", async () => {
     },
   });
   await dispatchExtendable(worker.listeners.get("install"));
-  const cache = worker.stores.get("flowday-local-shell-v19");
+  const cache = worker.stores.get("flowday-local-shell-v20");
   assert.ok(cache.size > 100);
   assert.ok(maximum > 1);
   assert.ok(maximum <= 8, `安裝同時請求 ${maximum} 筆，超過分組上限`);
@@ -132,14 +132,14 @@ test("App Shell 任一必要資源失敗時安裝失敗，錯誤回應不會寫�
     dispatchExtendable(worker.listeners.get("install")),
     /App Shell resource failed \(404\)/,
   );
-  const cache = worker.stores.get("flowday-local-shell-v19");
+  const cache = worker.stores.get("flowday-local-shell-v20");
   assert.equal(cache?.has(failingPath) ?? false, false);
 });
 
 test("啟用新版只清除同環境舊 App Shell，不影響 Staging、Production 或其他 Cache", async () => {
   const worker = createWorker();
   await worker.open("flowday-local-shell-v17");
-  await worker.open("flowday-local-shell-v19");
+  await worker.open("flowday-local-shell-v20");
   await worker.open("flowday-staging-shell-v18");
   await worker.open("flowday-shell-v18");
   await worker.open("unrelated-runtime-cache");
@@ -149,7 +149,7 @@ test("啟用新版只清除同環境舊 App Shell，不影響 Staging、Producti
   assert.deepEqual(
     [...worker.stores.keys()].sort(),
     [
-      "flowday-local-shell-v19",
+      "flowday-local-shell-v20",
       "flowday-shell-v18",
       "flowday-staging-shell-v18",
       "unrelated-runtime-cache",
@@ -161,7 +161,7 @@ test("Navigation 404 不會覆蓋已知可用的離線首頁", async () => {
   const worker = createWorker({
     fetch: async () => new Response("not found", { status: 404 }),
   });
-  const cache = await worker.open("flowday-local-shell-v19");
+  const cache = await worker.open("flowday-local-shell-v20");
   await cache.put("./index.html", new Response("known good shell", { status: 200 }));
   const response = await dispatchFetch(worker.listeners.get("fetch"), {
     method: "GET",
@@ -215,7 +215,7 @@ test("OAuth callback 永遠使用網路且不覆蓋離線 App Shell", async () =
       return new Response("oauth callback", { status: 200 });
     },
   });
-  const cache = await worker.open("flowday-local-shell-v19");
+  const cache = await worker.open("flowday-local-shell-v20");
   await cache.put("./index.html", new Response("known good shell", { status: 200 }));
   const response = await dispatchFetch(worker.listeners.get("fetch"), {
     method: "GET",
@@ -232,7 +232,7 @@ test("OAuth 取消 callback 同樣不會污染離線 App Shell", async () => {
   const worker = createWorker({
     fetch: async () => new Response("oauth cancelled", { status: 200 }),
   });
-  const cache = await worker.open("flowday-local-shell-v19");
+  const cache = await worker.open("flowday-local-shell-v20");
   await cache.put("./index.html", new Response("known good shell", { status: 200 }));
   const response = await dispatchFetch(worker.listeners.get("fetch"), {
     method: "GET",
@@ -301,7 +301,6 @@ test("離線時可從快取載入 v0.4 route 模組與 App Shell 首頁", async 
     "js/views/today-plan.js",
     "js/views/inbox.js",
     "js/views/exams.js",
-    "js/views/focus.js",
   ]) {
     const response = await dispatchFetch(worker.listeners.get("fetch"), {
       method: "GET",

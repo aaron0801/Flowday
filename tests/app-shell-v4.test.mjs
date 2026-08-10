@@ -27,11 +27,11 @@ test("v0.4 App Shell 註冊本週、行事曆、課表與更多實際 route", ()
   }
 });
 
-test("底部導覽固定為首頁、本週、作業、行事曆、更多五項", async () => {
+test("底部導覽固定為首頁、本週、作業、課表、更多五項", async () => {
   const source = await readFile(new URL("index.html", root), "utf8");
   const routes = [...source.matchAll(/class="nav-item"[^>]+data-route="([^"]+)"/g)]
     .map((match) => match[1]);
-  assert.deepEqual(routes, ["home", "week", "assignments", "calendar", "more"]);
+  assert.deepEqual(routes, ["home", "week", "assignments", "timetable", "more"]);
   assert.equal((source.match(/class="nav-item"/g) ?? []).length, 5);
   assert.match(source, /href="\.\/css\/agenda\.css"/);
 });
@@ -58,8 +58,7 @@ test("更多頁只連到已註冊且可載入的功能", async () => {
   assert.deepEqual(routes, [
     "#/inbox",
     "#/exams",
-    "#/focus",
-    "#/timetable",
+    "#/calendar",
     "#/semesters",
     "#/courses",
     "#/school-calendar",
@@ -70,6 +69,13 @@ test("更多頁只連到已註冊且可載入的功能", async () => {
   assert.match(source, /data-more-action="command-center"/);
   assert.match(source, /openCommandCenter/);
   assert.doesNotMatch(source, /disabled|稍後推出|即將推出/);
+});
+
+test("舊專注計時深連結安全導向更多，不保留功能 route", async () => {
+  const definitions = await readFile(new URL("js/route-definitions.js", root), "utf8");
+  assert.equal(isKnownHash("#/focus"), true);
+  assert.equal(REQUIRED_ROUTE_NAMES.includes("focus"), false);
+  assert.match(definitions, /"#\/focus": "#\/more"/);
 });
 
 test("Agenda runtime 使用正式 state 與校務 selector 且不建立資料副本", async () => {
@@ -103,7 +109,7 @@ test("週、月與課表操作狀態在同一 App session 內分開保留", () =
   updateAgendaRouteState("timetable", {
     reference: "2026-10-05",
     selectedDate: "2026-10-08",
-    mode: "semester",
+    mode: "workweek",
   });
   assert.deepEqual(agendaRouteState("week"), {
     reference: "2026-08-03",
@@ -125,7 +131,7 @@ test("週、月與課表操作狀態在同一 App session 內分開保留", () =
   assert.deepEqual(agendaRouteState("timetable"), {
     reference: "2026-10-05",
     selectedDate: "2026-10-08",
-    mode: "semester",
+    mode: "workweek",
   });
 });
 

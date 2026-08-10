@@ -166,7 +166,7 @@ export function todayPlanMarkup(model) {
           <p>${model.dateLabel}</p>
           <h1>今天計畫</h1>
         </div>
-        <a class="icon-button" href="#/focus" aria-label="開始專注計時">${raw(icon("timer"))}</a>
+        <span aria-hidden="true"></span>
       </header>
 
       <section class="today-plan-summary" aria-label="今天工作量">

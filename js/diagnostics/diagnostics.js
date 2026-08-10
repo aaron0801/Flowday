@@ -1,5 +1,5 @@
 import { friendlyIssueCopy } from "./issue-copy.js";
-import { APP_METADATA } from "../metadata.js?v=19";
+import { APP_METADATA } from "../metadata.js?v=20";
 
 export const DIAGNOSTICS_STORAGE_KEY = "flowday.diagnostics.v1";
 export const MAX_ISSUES = 100;

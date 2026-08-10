@@ -73,7 +73,7 @@ http://localhost:4173
 - 首頁最多三筆校務提醒，支援已處理、稍後提醒、隱藏、恢復及事件個別提醒
 - Apple Calendar `.ics` 單一事件、目前學期與全學年匯出，使用穩定 UID、全天區間與 VALARM
 - 官方校務資料與使用者狀態分離；離線仍可查看、篩選、更新狀態與匯出已載入事件
-- 集中式版本與建置資訊：App 0.4.0、Build 20260809-001、Parser 2.0.0、Staging Service Worker flowday-staging-shell-v19
+- 集中式版本與建置資訊：App 0.4.0、Build 20260809-001、Parser 2.0.0、Staging Service Worker flowday-staging-shell-v20
 - 淺色、深色、自動模式與減少動態效果
 - iPhone 安全區、底部導覽與 375px／390px／430px 響應式版面
 - 192px／512px／Apple Touch Icon、Manifest、Service Worker、App Shell 與離線頁

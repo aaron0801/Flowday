@@ -55,7 +55,9 @@ export async function createSupabaseBrowserClient({
       {
         auth: {
           flowType: "pkce",
-          detectSessionInUrl: true,
+          // OAuth callback 由 AuthController 單一處理。若 SDK 同時自動交換 code，
+          // 同一個 PKCE verifier 會被消耗兩次，造成已登入卻顯示返回位置不一致。
+          detectSessionInUrl: false,
           autoRefreshToken: true,
           persistSession: true,
           storageKey: supabaseAuthStorageKey(config),

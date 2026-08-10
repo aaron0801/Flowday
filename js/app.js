@@ -6,6 +6,7 @@ import {
   markCleanShutdown,
   markStartupFailure,
   markStartupReady,
+  resolveObsoleteAuthCallbackIssues,
 } from "./diagnostics/startup-recovery.js";
 import {
   recordCriticalFailure,
@@ -60,7 +61,6 @@ import { renderDiagnostics } from "./views/diagnostics.js";
 import { renderExamDetail } from "./views/exam-detail.js";
 import { renderExamEditor } from "./views/exam-editor.js";
 import { renderExams } from "./views/exams.js";
-import { renderFocus } from "./views/focus.js";
 import { renderHome } from "./views/home.js";
 import { renderInbox } from "./views/inbox.js";
 import { renderConflicts } from "./views/conflicts.js";
@@ -114,7 +114,6 @@ function routeLocation(route) {
     "exam-new": "考試 → 新增",
     "exam-edit": "考試 → 編輯",
     inbox: "收件匣",
-    focus: "專注計時",
     "today-plan": "首頁 → 今天計畫",
     timetable: "課表",
     semesters: "更多 → 學期管理",
@@ -285,7 +284,6 @@ async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "exam-edit": () => renderExamEditor(app, route.id),
     "exam-detail": () => renderExamDetail(app, route.id),
     inbox: () => renderInbox(app),
-    focus: () => renderFocus(app),
     "today-plan": () => renderTodayPlan(app),
     "course-detail": () => renderCourseDetail(app, route.id),
     "course-schedule": () => renderCourseSchedule(app, route.id),
@@ -350,7 +348,6 @@ async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
       "exam-new",
       "exam-edit",
       "inbox",
-      "focus",
       "today-plan",
       "calendar-item-new",
       "calendar-item-edit",
@@ -372,12 +369,10 @@ function updateNavigation(routeName) {
       "project-editor",
       "completed-assignments",
     ].includes(routeName);
-    const isCalendarRoute = ["calendar-item-new", "calendar-item-edit"].includes(routeName);
     const isMoreRoute = [
       "courses",
       "course-detail",
       "course-schedule",
-      "timetable",
       "semesters",
       "settings",
       "diagnostics",
@@ -393,13 +388,15 @@ function updateNavigation(routeName) {
       "exam-new",
       "exam-edit",
       "inbox",
-      "focus",
+      "calendar",
+      "calendar-item-new",
+      "calendar-item-edit",
     ].includes(routeName) || routeName.startsWith("settings-");
     const active =
       item.dataset.route === routeName ||
       (item.dataset.route === "home" && isHomeRoute) ||
       (item.dataset.route === "assignments" && isAssignmentRoute) ||
-      (item.dataset.route === "calendar" && isCalendarRoute) ||
+      (item.dataset.route === "timetable" && routeName === "timetable") ||
       (item.dataset.route === "more" && isMoreRoute);
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
@@ -423,6 +420,7 @@ document.addEventListener("click", (event) => {
 
 installGlobalDiagnostics();
 configureDiagnostics(getState().preferences);
+resolveObsoleteAuthCallbackIssues();
 window.addEventListener("flowday:diagnostics-change", (event) => {
   if (event.detail?.action !== "report" || !event.detail.issue) return;
   if (getState().preferences.showOperationErrors === false) return;

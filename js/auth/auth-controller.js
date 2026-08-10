@@ -1,5 +1,5 @@
 import { RUNTIME_CONFIG } from "../config/runtime-config.js";
-import { isKnownHash } from "../route-definitions.js";
+import { canonicalRouteHash, isKnownHash } from "../route-definitions.js";
 import { createSupabaseBrowserClient } from "./supabase-client.js";
 
 function initialState() {
@@ -76,7 +76,8 @@ function isCallbackRequest(location = globalThis.location) {
 function safeReturnRoute(value) {
   const route = String(value ?? "").trim();
   if (!route.startsWith("#/") || route === "#/auth/callback") return "#/";
-  return isKnownHash(route) ? route : "#/";
+  const canonicalRoute = canonicalRouteHash(route);
+  return isKnownHash(canonicalRoute) ? canonicalRoute : "#/";
 }
 
 function redirectUrl(config = RUNTIME_CONFIG, location = globalThis.location) {
@@ -130,6 +131,7 @@ export class AuthController {
 
   async initialize() {
     const offlineEligible = await this.cacheInspector();
+    const callbackRequest = isCallbackRequest(this.location);
     if (!this.config.supabase.enabled) {
       this.setState({
         status: "disabled",
@@ -181,9 +183,14 @@ export class AuthController {
       this.unsubscribe = () => subscription?.subscription?.unsubscribe?.();
       return this.getState();
     } catch (error) {
+      const friendly = publicAuthError(error);
+      // 網路中斷時保留一次性 code，讓同一台裝置恢復網路後可繼續。
+      // 其餘 callback 失敗已無法安全重用，應清除暫時 route，避免 App
+      // 下一次啟動把 #/auth/callback 誤判為一般失效頁面。
+      if (callbackRequest && friendly.code !== "network") this.cleanCallbackUrl();
       this.setState({
         status: offlineEligible ? "offline-available" : "error",
-        error: publicAuthError(error),
+        error: friendly,
         offlineEligible,
       });
       return this.getState();

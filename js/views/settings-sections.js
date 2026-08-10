@@ -3,7 +3,7 @@ import { backHeader } from "../components/ui.js";
 import { updatePreferences } from "../data/durable-actions.js";
 import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
 import { runOperation, withPendingButton } from "../diagnostics/operations.js";
-import { APP_METADATA, shortGitCommit } from "../metadata.js?v=19";
+import { APP_METADATA, shortGitCommit } from "../metadata.js?v=20";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import {
   notificationRules,

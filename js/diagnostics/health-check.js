@@ -1,4 +1,4 @@
-import { APP_METADATA } from "../metadata.js?v=19";
+import { APP_METADATA } from "../metadata.js?v=20";
 import {
   CLOUD_DB_SCHEMA_VERSION,
   LOCAL_DB_SCHEMA_VERSION,

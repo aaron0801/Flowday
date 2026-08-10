@@ -46,7 +46,7 @@ test("今天計畫分開固定時間與彈性事項並計算可用空檔", () =>
   assert.match(markup, /預計開始時間/);
   assert.match(markup, /預估時長（分鐘）/);
   assert.match(markup, /aria-label="將 完成草圖 上移"/);
-  assert.match(markup, /開始專注計時/);
+  assert.doesNotMatch(markup, /專注計時|#\/focus/);
   const renderer = String(renderTodayPlan);
   assert.match(renderer, /updateTodayPlanTaskSettings/);
   assert.match(renderer, /moveTodayPlanTask/);

@@ -69,16 +69,10 @@ export function renderMore(root) {
             detail: "查看考試、複習主題與攜帶物品",
           })}
           ${moreRow({
-            href: "#/focus",
-            iconName: "assignments",
-            label: "專注計時",
-            detail: "記錄 25、50 分鐘或自訂專注時段",
-          })}
-          ${moreRow({
-            href: "#/timetable",
+            href: "#/calendar",
             iconName: "calendar",
-            label: "課表",
-            detail: "查看每週課程安排",
+            label: "行事曆",
+            detail: "查看課程、考試與個人行程",
           })}
           ${moreRow({
             href: "#/semesters",

@@ -67,6 +67,7 @@ test("Supabase client 使用 PKCE、session restore 與隔離 storage key", asyn
   };
   await createSupabaseBrowserClient({ config: ENVIRONMENTS.staging, sdk });
   assert.equal(captured[2].auth.flowType, "pkce");
+  assert.equal(captured[2].auth.detectSessionInUrl, false);
   assert.equal(captured[2].auth.persistSession, true);
   assert.equal(captured[2].auth.autoRefreshToken, true);
   assert.equal(captured[2].auth.storageKey, supabaseAuthStorageKey(ENVIRONMENTS.staging));
@@ -131,6 +132,64 @@ test("PKCE callback 成功後回到登入前安全 route 並清除一次性資�
   assert.equal(state.status, "authenticated");
   assert.equal(replacedUrl, "/Flowday-Staging/#/assignments");
   assert.equal(storage.getItem(storageKey), null);
+});
+
+test("PKCE callback 只由 AuthController 交換一次", async () => {
+  let exchangeCount = 0;
+  const client = {
+    auth: {
+      exchangeCodeForSession: async () => {
+        exchangeCount += 1;
+        return {
+          data: { session: { user: { id: "user-a", email: "a@example.com" } } },
+          error: null,
+        };
+      },
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    },
+  };
+  const controller = new AuthController({
+    config: ENVIRONMENTS.staging,
+    clientFactory: async () => client,
+    cacheInspector: async () => true,
+    location: fakeLocation(
+      "https://aaron0801.github.io/Flowday-Staging/?code=one-time-code&flowday_auth=callback#/auth/callback",
+    ),
+    history: { replaceState() {}, state: null },
+    returnRouteStorage: memoryStorage(),
+  });
+
+  assert.equal((await controller.initialize()).status, "authenticated");
+  assert.equal(exchangeCount, 1);
+});
+
+test("不可重用的 PKCE callback 失敗後清除暫時 route", async () => {
+  let replacedUrl = "";
+  const controller = new AuthController({
+    config: ENVIRONMENTS.staging,
+    clientFactory: async () => ({
+      auth: {
+        exchangeCodeForSession: async () => ({
+          data: { session: null },
+          error: new Error("PKCE code verifier missing"),
+        }),
+      },
+    }),
+    cacheInspector: async () => false,
+    location: fakeLocation(
+      "https://aaron0801.github.io/Flowday-Staging/?code=used-code&flowday_auth=callback#/auth/callback",
+    ),
+    history: {
+      state: null,
+      replaceState: (_state, _title, value) => { replacedUrl = value; },
+    },
+    returnRouteStorage: memoryStorage(),
+  });
+
+  const state = await controller.initialize();
+  assert.equal(state.status, "error");
+  assert.equal(state.error.code, "redirect-mismatch");
+  assert.equal(replacedUrl, "/Flowday-Staging/#/");
 });
 
 test("離線且有完整 cache 時允許離線進入，無 cache 時阻擋空白主畫面", async () => {

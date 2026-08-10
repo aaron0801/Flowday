@@ -1,6 +1,6 @@
 import { reportIssue } from "./diagnostics/diagnostics.js";
 import { markRouteChanged, runStateTransaction } from "./diagnostics/operations.js";
-import { isKnownHash, matchRoute } from "./route-definitions.js";
+import { canonicalRouteHash, isKnownHash, matchRoute } from "./route-definitions.js";
 
 const scrollPositions = new Map();
 const overlays = [];
@@ -17,8 +17,10 @@ let suppressNextHashChange = false;
 
 function normalizeHash(path) {
   if (!path) return "#/";
-  if (path.startsWith("#")) return path;
-  return `#${path.startsWith("/") ? path : `/${path}`}`;
+  const hash = path.startsWith("#")
+    ? path
+    : `#${path.startsWith("/") ? path : `/${path}`}`;
+  return canonicalRouteHash(hash);
 }
 
 function routeFromHash(hash) {
@@ -36,7 +38,12 @@ function routeState(hash, extra = {}) {
 }
 
 function notifyRoute({ restoreScroll = true } = {}) {
-  renderedHash = window.location.hash || "#/";
+  const requestedHash = window.location.hash || "#/";
+  const canonicalHash = normalizeHash(requestedHash);
+  if (requestedHash !== canonicalHash) {
+    history.replaceState(routeState(canonicalHash), "", canonicalHash);
+  }
+  renderedHash = canonicalHash;
   markRouteChanged();
   routeListener?.({
     route: routeFromHash(renderedHash),
@@ -132,8 +139,12 @@ function handleRoutePop() {
 
 export function initRouter(listener) {
   routeListener = listener;
-  const hash = window.location.hash || "#/";
-  if (!history.state?.flowday && hash !== "#/") {
+  const requestedHash = window.location.hash || "#/";
+  const hash = normalizeHash(requestedHash);
+  renderedHash = hash;
+  if (requestedHash !== hash) {
+    history.replaceState(routeState(hash, { flowdayDepth: 0 }), "", hash);
+  } else if (!history.state?.flowday && hash !== "#/") {
     const fallback = normalizeHash(fallbackRoute(routeFromHash(hash).name));
     history.replaceState(routeState(fallback, { flowdayDepth: 0 }), "", fallback);
     history.pushState(
@@ -161,8 +172,12 @@ export function initRouter(listener) {
       suppressNextHashChange = false;
       return;
     }
-    if (window.location.hash === renderedHash) return;
-    history.replaceState(routeState(window.location.hash || "#/"), "", window.location.href);
+    if (normalizeHash(window.location.hash || "#/") === renderedHash) {
+      if ((window.location.hash || "#/") !== renderedHash) {
+        history.replaceState(routeState(renderedHash), "", renderedHash);
+      }
+      return;
+    }
     notifyRoute({ restoreScroll: true });
   });
 }
@@ -237,6 +252,7 @@ export function fallbackRoute(routeName = currentRoute().name) {
     return courseId ? `/courses/${courseId}` : "/courses";
   }
   if (routeName === "course-detail") return "/courses";
+  if (routeName === "inbox") return "/more";
   if (["exam-new", "exam-edit", "exam-detail"].includes(routeName)) return "/exams";
   if (["calendar-item-new", "calendar-item-edit"].includes(routeName)) return "/calendar";
   if (routeName === "semesters") return "/more";

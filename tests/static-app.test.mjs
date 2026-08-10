@@ -10,7 +10,7 @@ test("Manifest 與 Service Worker 保持 GitHub Pages 子路徑相容", async ()
   assert.equal(manifest.start_url, "./#/");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.orientation, "any");
-  assert.match(serviceWorker, /flowday-local-shell-v19/);
+  assert.match(serviceWorker, /flowday-local-shell-v20/);
   for (const path of [
     "./offline.html",
     "./icons/flowday-icon-192.png",
@@ -19,7 +19,7 @@ test("Manifest 與 Service Worker 保持 GitHub Pages 子路徑相容", async ()
     "./js/utils/view-mode.js",
     "./js/views/school-calendar.js",
     "./data/school-calendars/stust-115.json",
-    "./js/metadata.js?v=19",
+    "./js/metadata.js?v=20",
     "./js/data/indexed-db.js",
     "./js/sync/sync-engine.js",
     "./js/views/login.js",
@@ -36,7 +36,6 @@ test("互動樣式不使用 transition all 或大型卡片縮放", async () => {
     "css/layouts.css",
     "css/pages.css",
     "css/agenda.css",
-    "css/focus.css",
     "css/quick-add.css",
     "css/responsive.css",
   ];
@@ -49,10 +48,10 @@ test("互動樣式不使用 transition all 或大型卡片縮放", async () => {
   assert.match(css, /100dvh/);
 });
 
-test("路由切換會取消過期非同步 render 並清除專注計時器", async () => {
-  const [app, focus, conflicts, trash, account, data, diagnostics] = await Promise.all([
+test("路由切換會取消過期非同步 render，已移除的專注計時不再載入", async () => {
+  const [app, index, conflicts, trash, account, data, diagnostics] = await Promise.all([
     readFile(new URL("js/app.js", root), "utf8"),
-    readFile(new URL("js/views/focus.js", root), "utf8"),
+    readFile(new URL("index.html", root), "utf8"),
     readFile(new URL("js/views/conflicts.js", root), "utf8"),
     readFile(new URL("js/views/trash.js", root), "utf8"),
     readFile(new URL("js/views/account-sync.js", root), "utf8"),
@@ -62,7 +61,8 @@ test("路由切換會取消過期非同步 render 並清除專注計時器", asy
   assert.match(app, /activeRenderController\?\.abort\("route-changed"\)/);
   assert.match(app, /if \(signal\.aborted\) return;/);
   assert.match(app, /activeRouteCleanup = typeof cleanup === "function"/);
-  assert.match(focus, /return stopTicker;/);
+  assert.doesNotMatch(app, /renderFocus|views\/focus/);
+  assert.doesNotMatch(index, /css\/focus\.css|#\/focus/);
   for (const source of [conflicts, trash, account, data, diagnostics]) {
     assert.match(source, /\{ signal = null \}/);
     assert.match(source, /if \(signal\?\.aborted\) return;/);

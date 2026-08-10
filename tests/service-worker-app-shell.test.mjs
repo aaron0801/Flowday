@@ -79,7 +79,6 @@ test("v0.4 新增 route 與互動模組均納入離線 App Shell", () => {
     "./js/views/inbox.js",
     "./js/views/exams.js",
     "./js/views/exam-detail.js",
-    "./js/views/focus.js",
     "./js/modals/command-center.js",
     "./js/modals/quick-add.js",
     "./js/data/schema3-migration.js",

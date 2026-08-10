@@ -3,7 +3,7 @@ import {
   CLOUD_DB_SCHEMA_VERSION,
   LOCAL_DB_SCHEMA_VERSION,
 } from "../data/schema.js";
-import { APP_METADATA } from "../metadata.js?v=19";
+import { APP_METADATA } from "../metadata.js?v=20";
 import { WebPushAdapter } from "../notifications/web-push-adapter.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { schoolCalendarNotificationCapability } from "../school-calendar/reminders.js";

@@ -1,4 +1,4 @@
-const CACHE_NAME = "flowday-local-shell-v19";
+const CACHE_NAME = "flowday-local-shell-v20";
 const CACHE_PREFIX = "flowday-local-shell-";
 const APP_SCOPE = "/";
 const APP_SHELL = [
@@ -18,13 +18,12 @@ const APP_SHELL = [
   "./css/pages.css",
   "./css/agenda.css",
   "./css/quick-add.css",
-  "./css/focus.css",
   "./css/themes.css",
   "./css/responsive.css",
   "./js/app.js",
   "./js/bootstrap.js",
   "./js/metadata.js",
-  "./js/metadata.js?v=19",
+  "./js/metadata.js?v=20",
   "./js/ai/parser-provider.js",
   "./js/auth/auth-controller.js",
   "./js/auth/bootstrap-recovery.js",
@@ -67,8 +66,6 @@ const APP_SHELL = [
   "./js/domain/thing-contract.js",
   "./js/exams/editor-plan.js",
   "./js/exams/selectors.js",
-  "./js/focus/session-plan.js",
-  "./js/focus/timer.js",
   "./js/home/dashboard-model.js",
   "./js/inbox/actions.js",
   "./js/inbox/conversion-plan.js",
@@ -137,7 +134,6 @@ const APP_SHELL = [
   "./js/views/exams.js",
   "./js/views/exam-detail.js",
   "./js/views/exam-editor.js",
-  "./js/views/focus.js",
   "./js/views/inbox.js",
   "./js/views/more.js",
   "./js/views/project-editor.js",
