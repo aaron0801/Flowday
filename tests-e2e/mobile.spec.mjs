@@ -18,7 +18,7 @@ async function openApp(page, path = "#/") {
   if (await firstUse.isVisible().catch(() => false)) {
     await page.getByRole("radio", { name: /載入示範資料/ }).check();
     await firstUse.click();
-    if (["#/", "#/week", "#/assignments", "#/calendar", "#/more"].includes(path)) {
+    if (["#/", "#/week", "#/assignments", "#/timetable", "#/calendar", "#/more"].includes(path)) {
       await expect(page.locator(".bottom-nav")).toBeVisible();
     }
   }
@@ -67,7 +67,6 @@ for (const viewport of VIEWPORTS) {
       "#/inbox",
       "#/exams",
       "#/semesters",
-      "#/focus",
       "#/courses",
       "#/settings",
       "#/school-calendar",
@@ -79,6 +78,41 @@ for (const viewport of VIEWPORTS) {
     expect(consoleProblems).toEqual([]);
   });
 }
+
+test("舊專注計時深連結清理為更多且不留下死路由", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "#/focus");
+  await expect(page).toHaveURL(/#\/more$/);
+  await expect(page.getByRole("heading", { name: "更多", exact: true })).toBeVisible();
+  await expect(page.getByText("專注計時", { exact: true })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("課表可切換今日直式與週一至週五，320px 大字體不造成整頁溢位", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openApp(page, "#/timetable");
+  await page.addStyleTag({ content: ":root { font-size: 125%; }" });
+  await expect(page.getByRole("button", { name: "今日", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "週一至週五", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "週一至週五", exact: true }).click();
+  const table = page.locator(".timetable-workweek-grid");
+  const empty = page.getByText("這週沒有排課", { exact: true });
+  await expect(table.or(empty)).toBeVisible();
+  if (await table.isVisible().catch(() => false)) {
+    await expect(table.locator("thead th")).toHaveCount(6);
+  }
+  await expectNoHorizontalOverflow(page);
+});
+
+test("收件匣全螢幕頁提供返回鍵且空狀態只有一個新增入口", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "#/inbox");
+  await expect(page.locator(".bottom-nav")).toBeHidden();
+  await expect(page.getByRole("button", { name: "新增原文" })).toHaveCount(1);
+  await page.getByRole("button", { name: "返回" }).click();
+  await expect(page).toHaveURL(/#\/more$/);
+  await expect(page.getByRole("heading", { name: "更多", exact: true })).toBeVisible();
+});
 
 test("iPhone 橫向主要導覽與全螢幕表單仍可返回且不溢位", async ({ page }) => {
   test.setTimeout(75_000);

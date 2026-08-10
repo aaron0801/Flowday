@@ -29,9 +29,15 @@ const agendaViewState = {
   timetable: {
     reference: "",
     selectedDate: "",
-    mode: "week",
+    mode: "today",
   },
 };
+
+function normalizeTimetableMode(value) {
+  if (value === "workweek" || value === "today") return value;
+  if (value === "week" || value === "semester") return "workweek";
+  return "today";
+}
 
 function normalizeScheduleEntries(courses = [], excludedCourseIds = new Set()) {
   return courses.flatMap((course) => {
@@ -210,7 +216,7 @@ export function agendaRouteState(routeName, reference = new Date()) {
   if (key === "timetable") {
     return {
       ...state,
-      mode: agendaViewState.timetable.mode || "week",
+      mode: normalizeTimetableMode(agendaViewState.timetable.mode),
     };
   }
   return state;
@@ -241,7 +247,11 @@ export function resetAgendaRouteState() {
         : key === "rangeKey"
           ? "this-week"
         : key === "mode"
-          ? (value === agendaViewState.calendar ? "month" : "week")
+          ? (value === agendaViewState.calendar
+            ? "month"
+            : value === agendaViewState.timetable
+              ? "today"
+              : "week")
         : key === "unfinishedOnly"
           ? "true"
         : key.endsWith("Only")

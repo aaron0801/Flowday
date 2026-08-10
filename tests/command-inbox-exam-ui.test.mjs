@@ -128,6 +128,15 @@ test("收件匣只顯示未解析的 draft/inbox，resolved 不重複出現", ()
   assert.match(markup, /data-inbox-add/);
   assert.match(markup, /data-inbox-merge/);
   assert.match(markup, /data-inbox-select/);
+  assert.match(markup, /data-action="back"/);
+  assert.match(markup, /data-fallback="\/more"/);
+});
+
+test("收件匣空狀態保留返回與單一新增入口", () => {
+  const markup = inboxViewMarkup(inboxViewModel({ things: [], inbox_items: [] }));
+  assert.match(markup, /收件匣已整理完成/);
+  assert.equal((markup.match(/data-inbox-add/g) ?? []).length, 1);
+  assert.match(markup, /data-action="back"/);
 });
 
 test("考試頁分開待準備與已完成，無日期排在最後", () => {
@@ -145,6 +154,13 @@ test("考試頁分開待準備與已完成，無日期排在最後", () => {
   const completed = examsViewModel(snapshot, { mode: "completed" });
   assert.deepEqual(completed.items.map((item) => item.id), ["done"]);
   assert.match(examsViewMarkup(upcoming), /未設定日期/);
+});
+
+test("考試空狀態使用可理解文案且保留新增入口", () => {
+  const markup = examsViewMarkup(examsViewModel({ things: [] }, { mode: "upcoming" }));
+  assert.match(markup, /尚未安排考試/);
+  assert.match(markup, /aria-label="新增考試"/);
+  assert.doesNotMatch(markup, />✓</);
 });
 
 test("Command Center、收件匣與考試 routes 已由 App 真實 renderer 接線", async () => {

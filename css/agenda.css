@@ -169,127 +169,250 @@
   font-variant-numeric: tabular-nums;
 }
 
-.timetable-week-overview {
-  display: grid;
-  max-width: 100%;
-  grid-auto-columns: minmax(7.5rem, 1fr);
-  grid-auto-flow: column;
-  gap: var(--space-2);
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scroll-snap-type: x proximity;
+.timetable-mode-control {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.timetable-week-overview > section {
+.timetable-period-focus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.timetable-today-section {
   display: grid;
   min-width: 0;
-  align-content: start;
+  gap: var(--space-3);
+}
+
+.timetable-today-list {
+  display: grid;
+  min-width: 0;
   gap: var(--space-2);
-  padding: var(--space-2);
+}
+
+.timetable-today-item {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--touch-target) + var(--space-5));
+  grid-template-columns: 3.5rem var(--space-1) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-card);
   background: var(--color-surface-secondary);
-  scroll-snap-align: start;
-}
-
-.timetable-week-overview header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  color: var(--color-text-secondary);
-}
-
-.timetable-week-items,
-.timetable-semester-list {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.timetable-week-item {
-  display: grid;
-  min-width: 0;
-  min-height: var(--touch-target);
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-button);
-  background: var(--color-surface);
   color: var(--color-text);
   text-align: left;
 }
 
-.timetable-week-item.is-current {
+.timetable-today-item.is-current {
   border-color: color-mix(in srgb, var(--color-success) 48%, var(--color-divider));
-  background: color-mix(in srgb, var(--color-success-soft) 58%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-success-soft) 52%, var(--color-surface-secondary));
 }
 
-.timetable-week-item.is-next {
+.timetable-today-item.is-next {
   border-color: color-mix(in srgb, var(--color-primary) 44%, var(--color-divider));
 }
 
-.timetable-week-item-signals {
-  display: flex;
+.timetable-today-time,
+.timetable-today-copy,
+.timetable-item-signals {
+  display: grid;
   min-width: 0;
-  flex-wrap: wrap;
+}
+
+.timetable-today-time {
+  align-self: start;
   gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
 }
 
-.timetable-week-item .timetable-temporal-label,
-.timetable-week-item .timetable-change-label {
-  width: fit-content;
-  padding: 0.15rem var(--space-1);
-  border-radius: var(--radius-label);
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.timetable-week-item .timetable-temporal-label {
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-}
-
-.timetable-week-item.is-current .timetable-temporal-label {
-  background: var(--color-success-soft);
-  color: var(--color-success);
-}
-
-.timetable-week-item .timetable-change-label {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-}
-
-.timetable-week-item time,
-.timetable-week-item small,
-.timetable-free-slot,
-.timetable-semester-row span,
-.timetable-semester-row small {
+.timetable-today-time small,
+.timetable-today-copy small,
+.timetable-today-copy span {
   color: var(--color-text-secondary);
   font-size: var(--text-label);
 }
 
-.timetable-week-item strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.timetable-course-accent {
+  width: var(--space-1);
+  height: 100%;
+  min-height: var(--touch-target);
+  border-radius: var(--radius-label);
+  background: var(--course-color);
 }
 
-.timetable-free-slot {
+.timetable-today-copy {
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.timetable-item-signals {
+  justify-items: end;
+  gap: var(--space-1);
+}
+
+.timetable-temporal-label,
+.timetable-change-label {
+  width: fit-content;
+  padding: 0.15rem var(--space-1);
+  border-radius: var(--radius-label);
+  font-size: var(--text-label);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.timetable-temporal-label {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.is-current .timetable-temporal-label {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.timetable-change-label {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.timetable-workweek-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+  overscroll-behavior-inline: contain;
+}
+
+.timetable-workweek-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  color: var(--color-text);
+}
+
+.timetable-time-column {
+  width: 3.5rem;
+}
+
+.timetable-workweek-grid th,
+.timetable-workweek-grid td {
+  min-width: 0;
+  padding: var(--space-1);
+  border-right: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-divider);
+  vertical-align: top;
+}
+
+.timetable-workweek-grid tr > :last-child {
+  border-right: 0;
+}
+
+.timetable-workweek-grid tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.timetable-workweek-grid thead th {
+  height: var(--touch-target);
+  color: var(--color-text-secondary);
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-align: center;
+}
+
+.timetable-workweek-grid thead th strong,
+.timetable-workweek-grid thead th small,
+.timetable-workweek-grid tbody th span,
+.timetable-workweek-grid tbody th small {
+  display: block;
+}
+
+.timetable-workweek-grid thead th small {
+  margin-top: var(--space-1);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.timetable-workweek-grid tbody th {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+
+.timetable-workweek-grid tbody th small {
+  margin-top: var(--space-1);
+  color: var(--color-text-tertiary);
+}
+
+.timetable-workweek-grid td {
+  height: calc(var(--touch-target) + var(--space-3));
+}
+
+.timetable-workweek-item {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target);
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.timetable-workweek-item + .timetable-workweek-item {
+  margin-top: var(--space-1);
+}
+
+.timetable-workweek-item.is-current {
+  background: color-mix(in srgb, var(--color-success-soft) 58%, var(--color-surface));
+}
+
+.timetable-workweek-item.is-next {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+
+.timetable-workweek-accent {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--space-1);
+  border-radius: var(--radius-button) 0 0 var(--radius-button);
+  background: var(--course-color);
+}
+
+.timetable-workweek-item strong {
+  font-size: var(--text-label);
+  line-height: 1.35;
+}
+
+.timetable-workweek-item small,
+.timetable-workweek-item > span:last-child,
+.timetable-empty-cell {
+  color: var(--color-text-secondary);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+
+.timetable-empty-cell {
   display: grid;
   min-height: var(--touch-target);
   place-items: center;
-}
-
-.timetable-semester-row {
-  min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
-
-.timetable-semester-row > div {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-1);
 }
 
 .course-schedule-page .compact-page-intro {
@@ -1344,8 +1467,7 @@ a.agenda-item:active {
   font-size: var(--text-small);
 }
 
-.agenda-selected-date,
-.timetable-day {
+.agenda-selected-date {
   margin-top: var(--space-5);
 }
 
@@ -1467,6 +1589,29 @@ a.agenda-item:active {
   .agenda-inline-empty .text-button {
     grid-column: 2;
     justify-self: start;
+  }
+
+  .timetable-today-item {
+    grid-template-columns: 3rem var(--space-1) minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .timetable-item-signals {
+    grid-column: 3;
+    justify-items: start;
+  }
+
+  .timetable-time-column {
+    width: 2.75rem;
+  }
+
+  .timetable-workweek-grid th,
+  .timetable-workweek-grid td {
+    padding: 0.2rem;
+  }
+
+  .timetable-workweek-item {
+    padding: var(--space-2) 0.2rem;
   }
 }
 

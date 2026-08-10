@@ -112,10 +112,10 @@ export function examsViewMarkup(model) {
           `)
         : raw(html`
             <div class="agenda-inline-empty exam-inline-empty">
-              <span class="agenda-inline-empty-icon" aria-hidden="true">✓</span>
+              <span class="agenda-inline-empty-icon" aria-hidden="true">${raw(icon("calendar"))}</span>
               <span>
-                <strong>${model.mode === "completed" ? "還沒有已完成的考試" : "目前沒有待準備的考試"}</strong>
-                <small>${model.mode === "completed" ? "完成的考試會保留在這裡。" : "考試可從快速新增或收件匣整理後建立。"}</small>
+                <strong>${model.mode === "completed" ? "還沒有已完成的考試" : "尚未安排考試"}</strong>
+                <small>${model.mode === "completed" ? "完成的考試會保留在這裡。" : "有考試時，可從右上角新增或由收件匣整理。"}</small>
               </span>
             </div>
           `)}

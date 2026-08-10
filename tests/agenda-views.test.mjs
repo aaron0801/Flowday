@@ -7,7 +7,11 @@ import {
   calendarViewMarkup,
   calendarViewModel,
 } from "../js/views/calendar.js";
-import { timetableViewMarkup, timetableViewModel } from "../js/views/timetable.js";
+import {
+  timetableViewMarkup,
+  timetableViewModel,
+  timetableWorkweekRows,
+} from "../js/views/timetable.js";
 import { weekViewMarkup, weekViewModel } from "../js/views/week.js";
 
 const reference = new Date(2026, 6, 29, 12);
@@ -268,7 +272,7 @@ test("所有 View 的使用者文字經 html helper 跳脫", () => {
   assert.match(markup, /&lt;img src=x/);
 });
 
-test("課表物化重複課程並依選取日顯示，不建立空白大卡", () => {
+test("今日課表依選取日顯示帳號課程，不建立空白大卡", () => {
   const model = timetableViewModel({
     entries: [
       {
@@ -287,12 +291,14 @@ test("課表物化重複課程並依選取日顯示，不建立空白大卡", ()
   assert.equal(model.selectedItems[0].startTime, "10:10");
   const markup = timetableViewMarkup(model, { reference });
   assert.match(markup, /10:10/);
-  assert.match(markup, /1 堂課/);
+  assert.match(markup, /1 堂/);
   assert.doesNotMatch(markup, /empty-state card/);
-  assert.match(markup, /data-timetable-mode="semester"/);
+  assert.match(markup, /data-timetable-mode="today"/);
+  assert.match(markup, /data-timetable-mode="workweek"/);
+  assert.doesNotMatch(markup, /data-timetable-mode="semester"/);
 });
 
-test("課表整週、今日、列表與學期規則模式不複製正式資料", () => {
+test("課表只保留今日與週一至週五模式，舊模式安全映射且不複製資料", () => {
   const entries = [{
     id: "visual",
     title: "視覺設計",
@@ -302,18 +308,33 @@ test("課表整週、今日、列表與學期規則模式不複製正式資料",
     room: "T0101",
     oddWeek: true,
   }];
-  const week = timetableViewModel({ entries, reference, mode: "week" });
-  assert.equal(week.allItems.length, 1);
-  assert.match(timetableViewMarkup(week, { reference }), /整週課表/);
+  const workweek = timetableViewModel({ entries, reference, mode: "workweek" });
+  assert.equal(workweek.allItems.length, 1);
+  assert.match(timetableViewMarkup(workweek, { reference }), /週一至週五完整課表/);
+  assert.equal(workweek.groups.length, 5);
+  assert.deepEqual(workweek.groups.map((group) => group.weekday), [1, 2, 3, 4, 5]);
   const today = timetableViewModel({ entries, reference, mode: "today" });
   assert.equal(today.selectedItems.length, 1);
-  const list = timetableViewModel({ entries, reference, mode: "list" });
-  assert.match(timetableViewMarkup(list, { reference }), /timetable-list-groups/);
-  const semester = timetableViewModel({ entries, reference, mode: "semester" });
-  assert.equal(semester.semesterEntries[0].weekRule, "單週");
-  const markup = timetableViewMarkup(semester, { reference });
-  assert.match(markup, /學期課表規則/);
-  assert.match(markup, /視覺設計/);
+  assert.equal(timetableViewModel({ entries, reference, mode: "week" }).mode, "workweek");
+  assert.equal(timetableViewModel({ entries, reference, mode: "semester" }).mode, "workweek");
+  assert.equal(timetableViewModel({ entries, reference, mode: "list" }).mode, "today");
+});
+
+test("週課表由實際上課時間建立共享時間列，不硬編碼參考圖片節次", () => {
+  const groups = [
+    { items: [{ id: "monday", startTime: "09:10", endTime: "10:00" }] },
+    { items: [{ id: "tuesday", startTime: "09:10", endTime: "10:00" }] },
+    { items: [] },
+    { items: [{ id: "thursday", startTime: "13:50", endTime: "14:40" }] },
+    { items: [] },
+  ];
+  const rows = timetableWorkweekRows(groups);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].label, "09:10－10:00");
+  assert.deepEqual(rows[0].cells.map((cell) => cell.map((item) => item.id)), [
+    ["monday"], ["tuesday"], [], [], [],
+  ]);
+  assert.equal(rows[1].cells[3][0].id, "thursday");
 });
 
 test("課表以文字辨識正在上課、下一堂與課程異動", () => {
@@ -345,7 +366,7 @@ test("課表以文字辨識正在上課、下一堂與課程異動", () => {
     entries,
     reference,
     now: new Date(2026, 6, 29, 10, 30),
-    mode: "week",
+    mode: "workweek",
   });
   assert.equal(model.currentItemIds.length, 1);
   assert.equal(model.nextItemId, "timetable:next-course");
@@ -358,7 +379,7 @@ test("課表以文字辨識正在上課、下一堂與課程異動", () => {
   assert.match(markup, /aria-label="正在上課，/);
 });
 
-test("已物化課程保留指定日期且學期模式只顯示一條規則", () => {
+test("已物化課程保留指定日期且週課表只顯示目前週", () => {
   const entries = [
     {
       id: "course-occurrence:rule-1:2026-07-28",
@@ -391,11 +412,10 @@ test("已物化課程保留指定日期且學期模式只顯示一條規則", ()
       metadata: { recurringSourceId: "rule-1" },
     },
   ];
-  const model = timetableViewModel({ entries, reference, mode: "week" });
+  const model = timetableViewModel({ entries, reference, mode: "workweek" });
   assert.equal(model.allItems.length, 1);
   assert.equal(model.allItems[0].startDate, "2026-07-28");
-  assert.equal(model.semesterEntries.length, 1);
-  assert.equal(model.semesterEntries[0].weekRule, "單週");
+  assert.equal(model.workweekRows.length, 1);
 });
 
 test("新 View 不直接讀寫正式 state 或 Router", async () => {

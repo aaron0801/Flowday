@@ -573,12 +573,19 @@
   animation: toast-in 180ms var(--ease-standard);
 }
 
+.toast > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .toast button {
+  flex: 0 0 auto;
   min-height: var(--touch-target);
   padding: 0 var(--space-3);
   background: transparent;
   color: #64a9ff;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 @keyframes toast-in {

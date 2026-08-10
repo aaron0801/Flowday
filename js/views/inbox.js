@@ -1,5 +1,6 @@
 import { showToast } from "../components/feedback.js";
-import { pageHeader } from "../components/ui.js";
+import { icon } from "../components/icons.js";
+import { backHeader } from "../components/ui.js";
 import { executeTransactionPlan } from "../data/transaction-plans.js";
 import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import {
@@ -80,11 +81,12 @@ export function inboxViewModel(snapshot = {}) {
 export function inboxViewMarkup(model) {
   return html`
     <div class="page inbox-page">
-      ${pageHeader({
-        eyebrow: `${model.items.length} 項待整理`,
-        title: "收件匣",
-        action: raw(html`<button class="button primary inbox-add-button" type="button" data-inbox-add>新增原文</button>`),
-      })}
+      ${backHeader("收件匣", "/more", raw(html`
+        <button class="icon-button inbox-add-button" type="button" data-inbox-add aria-label="新增原文">
+          ${raw(icon("plus"))}
+        </button>
+      `))}
+      <p class="page-eyebrow inbox-count">${model.items.length} 項待整理</p>
       <p class="page-intro">先保留老師公告、網址或零碎文字，再安全整理成正式事項。原文會保留到操作成功。</p>
       ${model.items.length
         ? raw(html`
@@ -122,7 +124,6 @@ export function inboxViewMarkup(model) {
             <div class="agenda-inline-empty inbox-inline-empty">
               <span class="agenda-inline-empty-icon" aria-hidden="true">✓</span>
               <span><strong>收件匣已整理完成</strong><small>可先新增老師公告、網址或尚未確認的文字。</small></span>
-              <button class="button secondary" type="button" data-inbox-add>新增原文</button>
             </div>
           `)}
     </div>
