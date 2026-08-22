@@ -1,5 +1,6 @@
 import { showToast } from "../components/feedback.js";
 import { icon } from "../components/icons.js";
+import { backHeader } from "../components/ui.js";
 import { runOperation } from "../diagnostics/operations.js";
 import {
   moveTodayPlanTask,
@@ -158,16 +159,8 @@ function planRow(item, {
 export function todayPlanMarkup(model) {
   return html`
     <div class="page today-plan-page">
-      <header class="page-header back-header">
-        <button class="icon-button" type="button" data-action="back" data-fallback="/" aria-label="返回首頁">
-          ${raw(icon("back"))}
-        </button>
-        <div class="page-header-copy">
-          <p>${model.dateLabel}</p>
-          <h1>今天計畫</h1>
-        </div>
-        <span aria-hidden="true"></span>
-      </header>
+      ${backHeader("今天計畫", "/")}
+      <p class="page-context-count">${model.dateLabel}</p>
 
       <section class="today-plan-summary" aria-label="今天工作量">
         <strong>${workloadLabel(model.workload)}</strong>

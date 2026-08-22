@@ -1,6 +1,5 @@
 import { showToast } from "../components/feedback.js";
-import { icon } from "../components/icons.js";
-import { emptyState, pageHeader } from "../components/ui.js";
+import { backHeader, emptyState } from "../components/ui.js";
 import {
   clearResolvedIssues,
   diagnosticsSummary,
@@ -10,7 +9,8 @@ import {
   reportIssue,
 } from "../diagnostics/diagnostics.js";
 import { runSystemHealthCheck } from "../diagnostics/health-check.js";
-import { openConfirm } from "../modals/sheet.js";
+import { runOperation, withPendingButton } from "../diagnostics/operations.js";
+import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { navigate, previousRoute } from "../router.js";
 import { getState } from "../state.js";
@@ -18,11 +18,9 @@ import { formatDateTime } from "../utils/date.js";
 import { html, qs, qsa, raw, setHTML } from "../utils/dom.js";
 
 const FILTERS = Object.freeze([
-  ["all", "全部"],
   ["unresolved", "未解決"],
   ["resolved", "已恢復"],
-  ["critical", "嚴重"],
-  ["current", "目前頁面"],
+  ["all", "全部"],
 ]);
 
 let activeFilter = "all";
@@ -81,8 +79,37 @@ function downloadDiagnostics() {
   }
 }
 
+function requestClearResolved(root, resolvedCount) {
+  openConfirm({
+    title: "清除已解決問題？",
+    message: `將移除 ${resolvedCount} 筆已恢復的紀錄；尚未解決的問題會保留。`,
+    confirmLabel: "清除已解決",
+    onConfirm: () => {
+      const removed = clearResolvedIssues();
+      renderDiagnostics(root);
+      showToast(`已清除 ${removed} 筆已解決問題`);
+    },
+  });
+}
+
+function openDiagnosticsMenu(root, resolvedCount) {
+  const sheet = openSheet({
+    title: "診斷與問題紀錄",
+    body: html`
+      <div class="option-list">
+        <button class="option-row" type="button" data-diagnostics-menu="export">匯出診斷報告</button>
+        <button class="option-row" type="button" data-diagnostics-menu="report">記錄其他問題</button>
+        ${resolvedCount ? raw(html`<button class="option-row danger-text" type="button" data-diagnostics-menu="clear">清除已解決問題</button>`) : ""}
+      </div>
+    `,
+  });
+  qs("[data-diagnostics-menu='export']", sheet)?.addEventListener("click", () => closeSheet(downloadDiagnostics));
+  qs("[data-diagnostics-menu='report']", sheet)?.addEventListener("click", () => closeSheet(() => navigate("/diagnostics/report")));
+  qs("[data-diagnostics-menu='clear']", sheet)?.addEventListener("click", () => closeSheet(() => requestClearResolved(root, resolvedCount)));
+}
+
 export function renderDiagnostics(root) {
-  if (!["all", "unresolved", "resolved", "critical", "current"].includes(activeFilter)) {
+  if (!["all", "unresolved", "resolved"].includes(activeFilter)) {
     activeFilter = "all";
   }
   const from = previousRoute();
@@ -94,34 +121,19 @@ export function renderDiagnostics(root) {
 
   setHTML(root, html`
     <div class="page diagnostics-page">
-      ${pageHeader({
-        eyebrow: "系統與診斷",
-        title: "已檢查到的問題",
-        action: raw(html`
-          <button class="icon-button" type="button" data-report-issue aria-label="回報其他問題">
-            ${raw(icon("plus"))}
-          </button>
-        `),
-      })}
+      ${backHeader("系統與診斷", "/more")}
 
-      <section class="diagnostics-summary" aria-label="系統狀態摘要">
-        <div class="diagnostic-status-card ${summary.status === "正常" ? "is-healthy" : ""}">
-          <span>系統狀態</span>
-          <strong>${summary.status}</strong>
+      <section class="diagnostics-summary settings-group" aria-label="系統狀態摘要">
+        <div class="settings-row diagnostic-status-row ${summary.status === "正常" ? "is-healthy" : ""}">
+          <span>系統狀態</span><strong>${summary.status}</strong>
         </div>
-        <div class="diagnostic-metric">
-          <span>嚴重問題</span>
-          <strong>${summary.critical}</strong>
-        </div>
-        <div class="diagnostic-metric">
-          <span>未解決</span>
-          <strong>${summary.unresolved}</strong>
-        </div>
-        <div class="diagnostic-metric">
-          <span>最近紀錄</span>
-          <strong>${summary.lastCheckedAt ? issueTime(summary.lastCheckedAt) : "尚無紀錄"}</strong>
-        </div>
+        <div class="settings-row"><span>未解決問題</span><strong>${summary.unresolved}</strong></div>
+        <div class="settings-row"><span>最近檢查</span><span>${summary.lastCheckedAt ? issueTime(summary.lastCheckedAt) : "尚未檢查"}</span></div>
       </section>
+
+      <button class="button primary full diagnostics-run-button" type="button" data-run-health>
+        立即執行系統檢查
+      </button>
 
       <div class="diagnostic-filter-row" role="tablist" aria-label="問題篩選">
         ${FILTERS.map(([value, label]) => raw(html`
@@ -138,12 +150,8 @@ export function renderDiagnostics(root) {
       <div class="diagnostics-toolbar">
         <span>${visibleIssues.length} 項</span>
         <div>
-          <button class="text-button" type="button" data-run-health>重新檢查</button>
           <button class="text-button" type="button" data-diagnostic-info>診斷資訊</button>
-          <button class="text-button" type="button" data-export-diagnostics>匯出報告</button>
-          ${resolvedCount
-            ? raw(html`<button class="text-button" type="button" data-clear-resolved>清除已解決</button>`)
-            : ""}
+          <button class="text-button" type="button" data-diagnostics-more>更多</button>
         </div>
       </div>
 
@@ -173,33 +181,27 @@ export function renderDiagnostics(root) {
     });
   });
   qs("[data-report-issue]", root)?.addEventListener("click", () => navigate("/diagnostics/report"));
-  qs("[data-empty-action='report-issue']", root)?.addEventListener("click", () =>
+  qs("[data-action='report-issue']", root)?.addEventListener("click", () =>
     navigate("/diagnostics/report"),
   );
-  qs("[data-empty-action='show-all-issues']", root)?.addEventListener("click", () => {
+  qs("[data-action='show-all-issues']", root)?.addEventListener("click", () => {
     activeFilter = "all";
     renderDiagnostics(root);
   });
-  qs("[data-export-diagnostics]", root)?.addEventListener("click", downloadDiagnostics);
   qs("[data-diagnostic-info]", root)?.addEventListener("click", () => navigate("/diagnostics/info"));
+  qs("[data-diagnostics-more]", root)?.addEventListener("click", () => openDiagnosticsMenu(root, resolvedCount));
   qs("[data-run-health]", root)?.addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    button.textContent = "檢查中…";
-    await runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() });
-    showToast("系統檢查已完成");
+    const result = await withPendingButton(event.currentTarget, "正在安全檢查…", () => runOperation({
+      key: "diagnostics:issue-center-health",
+      label: "執行深度系統檢查",
+      location: "設定 → 系統與診斷 → 問題中心",
+      blockedAction: "檢查 Flowday 本機資料、同步與 App Shell",
+      reason: "系統檢查本身未能完整執行",
+      recommendation: "目前資料不會被清除；可稍後重試或匯出診斷資訊。",
+      routeSensitive: false,
+      execute: () => runSystemHealthCheck({ state: getState(), runtime: flowdayRuntime() }),
+    }));
+    showToast(result.ok ? "系統檢查已完成" : "系統檢查未完成，資料仍保留");
     renderDiagnostics(root);
-  });
-  qs("[data-clear-resolved]", root)?.addEventListener("click", () => {
-    openConfirm({
-      title: "清除已解決問題？",
-      message: `將移除 ${resolvedCount} 筆已恢復的紀錄；尚未解決的問題會保留。`,
-      confirmLabel: "清除已解決",
-      onConfirm: () => {
-        const removed = clearResolvedIssues();
-        renderDiagnostics(root);
-        showToast(`已清除 ${removed} 筆已解決問題`);
-      },
-    });
   });
 }

@@ -582,6 +582,12 @@ export class FlowdayLocalDatabase {
     return row?.value ?? null;
   }
 
+  async removeMetadata(id) {
+    const transaction = this.database.transaction(LOCAL_STORES.metadata, "readwrite");
+    transaction.objectStore(LOCAL_STORES.metadata).delete(accountScopedKey(this.accountId, id));
+    await transactionDone(transaction);
+  }
+
   async listTrash() {
     const transaction = this.database.transaction(LOCAL_STORES.trash, "readonly");
     const rows = await requestResult(

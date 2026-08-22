@@ -127,7 +127,10 @@ const initialSnapshot = normalizeAssignmentData(initialCourses, initialAssignmen
 });
 let state = clone(initialSnapshot);
 
-export function hydrateDurableState(input = {}) {
+export function hydrateDurableState(input = {}, {
+  preserveUi = false,
+  sourceAction = "initialize",
+} = {}) {
   const preferences = {
     ...clone(initialSettings),
     ...normalizePreferences({
@@ -136,6 +139,12 @@ export function hydrateDurableState(input = {}) {
       ...clone(input.preferences ?? {}),
     }),
   };
+  const defaultUi = {
+    assignmentList: defaultAssignmentListUi(preferences),
+    quickPaste: { sourceText: "", parsed: null },
+    home: { showCompleted: false },
+  };
+  const previousUi = preserveUi ? clone(state.ui ?? {}) : {};
   state = {
     courses: clone(input.courses ?? []),
     assignments: clone(input.assignments ?? []),
@@ -146,12 +155,23 @@ export function hydrateDurableState(input = {}) {
     resources: clone(input.resources ?? []),
     preferences,
     ui: {
-      assignmentList: defaultAssignmentListUi(preferences),
-      quickPaste: { sourceText: "", parsed: null },
-      home: { showCompleted: false },
+      ...defaultUi,
+      ...previousUi,
+      assignmentList: {
+        ...defaultUi.assignmentList,
+        ...(previousUi.assignmentList ?? {}),
+      },
+      quickPaste: {
+        ...defaultUi.quickPaste,
+        ...(previousUi.quickPaste ?? {}),
+      },
+      home: {
+        ...defaultUi.home,
+        ...(previousUi.home ?? {}),
+      },
     },
   };
-  emit("hydrateDurableState");
+  emit(`hydrateDurableState:${sourceAction}`);
   return getState();
 }
 

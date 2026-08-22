@@ -26,28 +26,21 @@ test("Command Center 顯示十四個可操作智慧視圖與可刪除自訂視�
   assert.match(markup, /aria-label="刪除智慧視圖：本週品牌設計作業"/);
 });
 
-test("快速切換中心提供穩定分組、主要頁面與真實快速操作", () => {
+test("快速切換中心保留精簡分組與單一快速新增入口", () => {
   resetRecentCommandShortcuts();
   const markup = commandSuggestionsMarkup();
-  for (const heading of ["常用功能", "時間範圍", "智慧視圖", "主要頁面", "快速操作"]) {
+  for (const heading of ["常用功能", "時間範圍", "智慧視圖"]) {
     assert.match(markup, new RegExp(`>${heading}<`));
   }
-  for (const route of [
-    "/week",
-    "/calendar",
-    "/assignments",
-    "/exams",
-    "/school-calendar",
-    "/courses",
-    "/inbox",
-    "/assignments/completed",
-    "/settings",
-    "/quick-paste",
-  ]) {
+  for (const route of ["/week", "/assignments", "/inbox", "/timetable"]) {
     assert.match(markup, new RegExp(`data-command-route=&quot;${route.replaceAll("/", "\\/")}&quot;|data-command-route="${route.replaceAll("/", "\\/")}"`));
   }
+  assert.doesNotMatch(markup, />主要頁面</);
+  assert.doesNotMatch(markup, />快速操作</);
   assert.equal(COMMAND_CENTER_SHORTCUTS.some((item) => item.value === "quick-add"), true);
+  assert.equal(COMMAND_CENTER_SHORTCUTS.filter((item) => item.value === "quick-add").length, 1);
   assert.match(markup, /data-command-action=&quot;quick-add&quot;|data-command-action="quick-add"/);
+  assert.doesNotMatch(markup, /data-command-route=&quot;\/quick-paste&quot;|data-command-route="\/quick-paste"/);
 });
 
 test("最近使用會去重並維持最近一次操作在最前", () => {

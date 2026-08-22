@@ -7,23 +7,13 @@ import {
 } from "../platform/runtime.js";
 import { navigate } from "../router.js";
 import { threeWayMerge } from "../sync/sync-engine.js";
+import { semanticEntityDifferences } from "../sync/entity-comparison.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
-
-const PRIVATE_KEYS = new Set([
-  "user_id",
-  "client_mutation_id",
-  "last_modified_device_id",
-  "_accountId",
-  "_key",
-  "_entityType",
-]);
 
 function differences(conflict) {
   const local = conflict.localEntity ?? {};
   const cloud = conflict.serverEntity ?? {};
-  return [...new Set([...Object.keys(local), ...Object.keys(cloud)])]
-    .filter((key) => !PRIVATE_KEYS.has(key) && !["created_at", "updated_at", "revision"].includes(key))
-    .filter((key) => JSON.stringify(local[key]) !== JSON.stringify(cloud[key]))
+  return semanticEntityDifferences(local, cloud)
     .map((key) => ({
       key,
       local: typeof local[key] === "string" ? local[key] : JSON.stringify(local[key]),
@@ -38,7 +28,7 @@ export async function renderConflicts(root, { signal = null } = {}) {
   setHTML(root, html`
     <div class="page settings-subpage conflicts-page">
       ${backHeader("同步衝突", "/settings/account")}
-      <p class="prototype-note">Flowday 不會用最後寫入者無聲覆蓋。同一作業的不同作業項目會各自同步；同一欄位衝突需由你選擇。</p>
+      <p class="prototype-note">資料已安全保存在這台裝置。只有同一欄位在本機與雲端都被修改時，才需要你選擇；等價的重送與伺服器回音會自動處理。</p>
       ${conflicts.length
         ? raw(html`
             <div class="conflict-list stack">

@@ -51,6 +51,10 @@ test("課表頁清楚分開固定規則與指定日期異動", () => {
 
 test("新增規則表單支援單雙週、指定週次、日期與教室", () => {
   const markup = courseSchedulePageMarkup(course, [], [], [], { kind: "rule", id: "" });
+  assert.match(markup, /name="startPeriod"/);
+  assert.match(markup, /name="endPeriod"/);
+  assert.match(markup, /第 1 節・08:10－09:00/);
+  assert.match(markup, /第 9 節・16:50－17:40/);
   assert.match(markup, /name="weekPattern"/);
   assert.match(markup, /單週/);
   assert.match(markup, /雙週/);
@@ -58,6 +62,14 @@ test("新增規則表單支援單雙週、指定週次、日期與教室", () =>
   assert.match(markup, /name="validFrom"/);
   assert.match(markup, /name="validUntil"/);
   assert.match(markup, /name="location"/);
+});
+
+test("既有非標準時間不會因節次表單而被靜默改寫", () => {
+  const markup = courseSchedulePageMarkup(course, [rule], [], [], { kind: "rule", id: rule.id });
+  assert.match(markup, /保留自訂時間 09:00/);
+  assert.match(markup, /<option value="3" selected>[\s\S]*第 3 節・10:10－11:00/);
+  assert.match(markup, /name="startTime" type="hidden" value="09:00"/);
+  assert.match(markup, /name="endTime" type="hidden" value="11:00"/);
 });
 
 test("臨時異動表單涵蓋停課、補課、改教室與線上", () => {

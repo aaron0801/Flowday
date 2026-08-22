@@ -17,10 +17,11 @@ import {
 } from "../courses/course-resources.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
+import { openQuickAdd } from "../modals/quick-add.js";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { flowdayRuntime } from "../platform/runtime.js";
-import { getCourse, getState, updateUi } from "../state.js";
+import { getCourse, getState } from "../state.js";
 import { dueLabel, formatLocalDate } from "../utils/date.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
 
@@ -375,9 +376,9 @@ function openCourseAssignmentMenu(course) {
     title: `新增到「${course.name}」`,
     body: html`
       <div class="add-menu-list">
-        <button class="add-menu-row" type="button" data-course-add="paste">
-          <strong>快速貼上作業</strong>
-          <span>保留目前課程並檢查辨識衝突</span>
+        <button class="add-menu-row" type="button" data-course-add="quick">
+          <strong>快速新增</strong>
+          <span>輸入短句或貼上公告，並保留目前課程</span>
         </button>
         <button class="add-menu-row" type="button" data-course-add="manual">
           <strong>手動新增作業</strong>
@@ -386,17 +387,8 @@ function openCourseAssignmentMenu(course) {
       </div>
     `,
   });
-  qs("[data-course-add='paste']", sheet).addEventListener("click", () => {
-    closeSheet(() => {
-      updateUi("quickPaste", {
-        sourceText: "",
-        parsed: null,
-        stage: "input",
-        returnTo: `/courses/${course.id}`,
-        preselectedCourseId: course.id,
-      });
-      navigate("/quick-paste");
-    });
+  qs("[data-course-add='quick']", sheet).addEventListener("click", () => {
+    closeSheet(() => openQuickAdd({ preselectedCourseId: course.id }));
   });
   qs("[data-course-add='manual']", sheet).addEventListener("click", () => {
     closeSheet(() =>

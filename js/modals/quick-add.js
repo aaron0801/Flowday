@@ -165,7 +165,7 @@ function routeFor(type, id) {
   return "/calendar";
 }
 
-export function openQuickAdd() {
+export function openQuickAdd({ preselectedCourseId = "" } = {}) {
   let preview = null;
   const sheet = openSheet({
     title: "快速新增",
@@ -173,19 +173,19 @@ export function openQuickAdd() {
     body: html`
       <div class="quick-add-source">
         <label class="field">
-          <span>用一句話記下事情</span>
+          <span>輸入一句話或貼上老師公告</span>
           <textarea
             data-quick-source
-            rows="3"
+            rows="4"
             maxlength="${MAX_SOURCE_LENGTH}"
-            placeholder="例如：英文報告 明天 23:59"
+            placeholder="例如：包裝設計下週五交 A3 海報"
             autocomplete="off"
             autofocus
           ></textarea>
         </label>
         <div class="quick-add-source-meta">
           <span data-quick-count>0／${MAX_SOURCE_LENGTH}</span>
-          <span>支援作業、考試與提醒</span>
+          <span>自動整理作業、考試與提醒</span>
         </div>
         <button class="button primary full" type="button" data-quick-analyze disabled>整理預覽</button>
       </div>
@@ -267,6 +267,12 @@ export function openQuickAdd() {
       preferences: getState().preferences,
       reference: new Date(),
     });
+    if (preselectedCourseId && !preview.editable.courseId) {
+      preview = Object.freeze({
+        ...preview,
+        editable: Object.freeze({ ...preview.editable, courseId: preselectedCourseId }),
+      });
+    }
     renderPreview();
   }));
 
@@ -284,6 +290,12 @@ export function openQuickAdd() {
         preferences: data.preferences,
         reference: new Date(),
       });
+      if (preselectedCourseId && !preview.editable.courseId) {
+        preview = Object.freeze({
+          ...preview,
+          editable: Object.freeze({ ...preview.editable, courseId: preselectedCourseId }),
+        });
+      }
     }
     const editable = collectEditable(sheet, preview);
     const plan = buildQuickAddCommitPlan({

@@ -12,6 +12,7 @@ import {
   deleteCourse,
   getAssignment,
   getState,
+  hydrateDurableState,
   prepareAssignmentListForRoute,
   resetAssignmentListFilters,
   restoreDemoData,
@@ -275,6 +276,30 @@ test("搜尋、主狀態與進階篩選可以獨立清除", () => {
   assert.equal(selected.statusFilter, "全部");
   assert.equal(selected.searchQuery, "模型");
   assert.equal(selected.advancedFilterCount, 1);
+});
+
+test("遠端資料投影會保留目前頁面的暫存篩選與搜尋狀態", () => {
+  setAssignmentStatusFilter("進行中");
+  setAssignmentAdvancedFilters({ highPriorityOnly: true });
+  setAssignmentSearchQuery("模型");
+  hydrateDurableState({
+    courses: [],
+    assignments: [],
+    tasks: [],
+    deliverables: [],
+    requirements: [],
+    gradingCriteria: [],
+    resources: [],
+    preferences: getState().preferences,
+  }, {
+    preserveUi: true,
+    sourceAction: "remote",
+  });
+
+  const selected = selectAssignmentList();
+  assert.equal(selected.statusFilter, "進行中");
+  assert.equal(selected.advancedFilterCount, 1);
+  assert.equal(selected.searchQuery, "模型");
 });
 
 test("全部重設不會改變排序偏好", () => {

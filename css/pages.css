@@ -208,7 +208,7 @@
 .home-quick-actions {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
@@ -1261,7 +1261,7 @@
 
 .settings-row {
   display: flex;
-  min-height: 3.75rem;
+  min-height: calc(var(--touch-target) + var(--space-2));
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
@@ -1295,6 +1295,42 @@
   background: transparent;
   color: var(--color-text-secondary);
   text-align: right;
+}
+
+.settings-picker-row {
+  cursor: pointer;
+}
+
+.settings-picker-control {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: var(--touch-target);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.settings-picker-control select {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  min-height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.settings-time-setting-row input[type="time"] {
+  min-width: 7.5rem;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-secondary);
+  font-size: max(1rem, 16px);
 }
 
 .switch {
@@ -1716,6 +1752,39 @@ button.settings-index-row {
   min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+}
+
+.command-shortcut-grid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.command-shortcut-section[data-command-section="recent"] .command-shortcut-grid,
+.command-shortcut-section[data-command-section="time"] .command-shortcut-grid {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+
+.command-shortcut-section[data-command-section="recent"] .command-shortcut-grid::-webkit-scrollbar,
+.command-shortcut-section[data-command-section="time"] .command-shortcut-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.command-shortcut-section[data-command-section="recent"] .command-shortcut,
+.command-shortcut-section[data-command-section="time"] .command-shortcut {
+  min-width: max-content;
+}
+
+.command-shortcut-section[data-command-section="time"] .command-shortcut {
+  display: inline-flex;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-pill);
+}
+
+.command-shortcut-section[data-command-section="time"] .command-shortcut small {
+  display: none;
 }
 
 .command-shortcut {
@@ -2549,18 +2618,20 @@ button.settings-index-row {
   gap: var(--space-1);
 }
 
-@media (max-width: 23.4375rem) {
+@media (max-width: 31rem) {
   .settings-editable-row {
     grid-template-columns: minmax(0, 1fr) var(--touch-target);
+    align-items: start;
   }
 
-  .settings-editable-row .field:first-child {
-    grid-column: 1 / -1;
+  .settings-editable-row .field {
+    grid-column: 1;
   }
 
   .settings-editable-row .icon-button {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1 / span 2;
+    justify-self: end;
   }
 
   .summary-notification-schedule {
@@ -2575,6 +2646,25 @@ button.settings-index-row {
 
 .settings-save-button {
   margin-top: var(--space-4);
+}
+
+.course-schedule-entry-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.course-schedule-entry-actions .button,
+.course-schedule-entry-actions .course-schedule-import-entry {
+  width: 100%;
+  margin-top: 0;
+}
+
+@media (max-width: 25rem) {
+  .course-schedule-entry-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .status-summary {
@@ -3064,10 +3154,12 @@ button.settings-index-row {
 }
 
 .diagnostics-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  display: block;
   margin-bottom: var(--space-5);
+}
+
+.diagnostics-run-button {
+  margin-bottom: var(--space-4);
 }
 
 .diagnostic-status-card,

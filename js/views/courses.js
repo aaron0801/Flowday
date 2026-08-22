@@ -1,8 +1,9 @@
 import { icon } from "../components/icons.js";
-import { courseStyle, emptyState, pageHeader } from "../components/ui.js";
+import { backHeader, courseStyle, emptyState } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
 import { openAssignmentForm } from "../modals/assignment-form.js";
 import { openCourseForm } from "../modals/course-form.js";
+import { openQuickAdd } from "../modals/quick-add.js";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { runOperation } from "../diagnostics/operations.js";
@@ -14,7 +15,6 @@ import {
 import {
   getState,
   selectSortedCourses,
-  updateUi,
 } from "../state.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
 import { captureVisibleAnchor, restoreVisibleAnchor } from "../utils/view-mode.js";
@@ -81,14 +81,15 @@ export function renderCourses(root) {
     root,
     html`
       <div class="page courses-page">
-        ${pageHeader({
-          title: "課程",
-          action: raw(html`
+        ${backHeader(
+          "課程",
+          "/more",
+          raw(html`
             <button class="icon-button primary" type="button" data-action="add-menu" aria-label="新增內容">
               ${raw(icon("plus"))}
             </button>
           `),
-        })}
+        )}
 
         ${courses.length
           ? raw(html`
@@ -277,9 +278,9 @@ function openCourseCreatedActions(courseId, root) {
         <p>要現在加入第一份作業嗎？</p>
       </div>
       <div class="add-menu-list">
-        <button class="add-menu-row" type="button" data-course-created-action="paste">
-          <strong>快速貼上作業</strong>
-          <span>預先選取這門課程</span>
+        <button class="add-menu-row" type="button" data-course-created-action="quick">
+          <strong>快速新增</strong>
+          <span>輸入短句或貼上公告，並預先選取這門課程</span>
         </button>
         <button class="add-menu-row" type="button" data-course-created-action="manual">
           <strong>手動新增作業</strong>
@@ -289,17 +290,8 @@ function openCourseCreatedActions(courseId, root) {
     `,
     footer: html`<button class="button secondary full" type="button" data-course-created-done>完成</button>`,
   });
-  qs("[data-course-created-action='paste']", sheet).addEventListener("click", () => {
-    closeSheet(() => {
-      updateUi("quickPaste", {
-        sourceText: "",
-        parsed: null,
-        stage: "input",
-        returnTo: `/courses/${courseId}`,
-        preselectedCourseId: courseId,
-      });
-      navigate("/quick-paste");
-    });
+  qs("[data-course-created-action='quick']", sheet).addEventListener("click", () => {
+    closeSheet(() => openQuickAdd({ preselectedCourseId: courseId }));
   });
   qs("[data-course-created-action='manual']", sheet).addEventListener("click", () => {
     closeSheet(() =>

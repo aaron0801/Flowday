@@ -68,8 +68,7 @@ async function startApplication() {
   document.body.classList.remove("is-auth-gate");
   await import("./app.js");
   const runtime = flowdayRuntime();
-  runtime?.sync?.startRealtime?.();
-  runtime?.sync?.sync?.("startup");
+  runtime?.syncCoordinator?.start?.();
 }
 
 async function continueAfterMigration(runtime) {

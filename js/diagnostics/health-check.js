@@ -301,7 +301,7 @@ function canonicalDateIssues(snapshot = {}) {
   return issues;
 }
 
-async function runtimeChecks(runtime) {
+async function runtimeChecks(runtime, { deep = false } = {}) {
   if (!runtime) return [];
   const results = [];
   const localReady = Boolean(runtime.local);
@@ -316,24 +316,33 @@ async function runtimeChecks(runtime) {
   ));
   if (!localReady || !repositoryReady) return results;
 
-  let indexedDbWritable = false;
-  try {
-    const marker = { checkedAt: nowIso(), accountId: runtime.accountId ?? "local" };
-    await runtime.local.putMetadata("healthIndexedDbProbe", marker);
-    const stored = await runtime.local.getMetadata("healthIndexedDbProbe");
-    indexedDbWritable = stored?.checkedAt === marker.checkedAt
-      && stored?.accountId === marker.accountId;
-  } catch {
-    indexedDbWritable = false;
+  if (deep) {
+    let indexedDbWritable = false;
+    const probeId = `healthIndexedDbProbe:${crypto.randomUUID()}`;
+    try {
+      const marker = { checkedAt: nowIso(), accountId: runtime.accountId ?? "local" };
+      await runtime.local.putMetadata(probeId, marker);
+      const stored = await runtime.local.getMetadata(probeId);
+      indexedDbWritable = stored?.checkedAt === marker.checkedAt
+        && stored?.accountId === marker.accountId;
+    } catch {
+      indexedDbWritable = false;
+    } finally {
+      try {
+        await runtime.local.removeMetadata?.(probeId);
+      } catch {
+        // 探測清理由下一次同帳號 metadata 維護處理，不影響正式資料。
+      }
+    }
+    results.push(check(
+      "indexeddb-read-write",
+      indexedDbWritable,
+      "嚴重",
+      "本機資料庫無法安全寫入",
+      indexedDbWritable ? "IndexedDB 暫存寫入、讀回與清理探測成功" : "IndexedDB 寫入或讀回探測失敗",
+      "未儲存內容請先保留在畫面；確認 Safari 儲存空間後重試。",
+    ));
   }
-  results.push(check(
-    "indexeddb-read-write",
-    indexedDbWritable,
-    "嚴重",
-    "本機資料庫無法安全寫入",
-    indexedDbWritable ? "IndexedDB 實際讀寫探測成功" : "IndexedDB 寫入或讀回探測失敗",
-    "未儲存內容請先保留在畫面；確認 Safari 儲存空間後重試。",
-  ));
 
   let snapshot = {};
   try {
@@ -445,6 +454,49 @@ async function runtimeChecks(runtime) {
     ));
   }
 
+  const syncState = runtime.sync?.state?.() ?? {};
+  const realtimeRequired = cloudEnabled && runtime.offline !== true;
+  const realtimeHealthy = !realtimeRequired || syncState.realtimeStatus === "subscribed";
+  const realtimeSeverity = ["unavailable", "disconnected"].includes(syncState.realtimeStatus)
+    ? "警告"
+    : "資訊";
+  results.push(check(
+    "realtime-subscription",
+    realtimeHealthy,
+    realtimeSeverity,
+    "即時更新暫時無法連線",
+    realtimeHealthy
+      ? realtimeRequired ? "Realtime subscription 已進入 SUBSCRIBED" : "目前模式不需要 Realtime"
+      : "資料仍安全保存在此裝置，一般資料庫同步可繼續運作",
+    "保持網路連線即可自動重試；不需要清除本機資料。",
+  ));
+
+  if (deep && cloudEnabled && runtime.offline !== true) {
+    let databaseReadable = false;
+    let databaseDetail = "找不到可用的安全讀取連線";
+    try {
+      const client = runtime.sync?.client ?? runtime.auth?.client;
+      let query = client?.from?.("courses")?.select?.("id")?.eq?.("user_id", runtime.accountId);
+      if (typeof query?.limit === "function") query = query.limit(1);
+      if (query) {
+        const { error } = await query;
+        databaseReadable = !error;
+        databaseDetail = error ? "安全讀取探測未完成" : "RLS 範圍內的唯讀探測成功";
+      }
+    } catch {
+      databaseReadable = false;
+      databaseDetail = "安全讀取探測發生連線錯誤";
+    }
+    results.push(check(
+      "database-read-probe",
+      databaseReadable,
+      "錯誤",
+      "雲端資料庫暫時無法讀取",
+      databaseDetail,
+      "本機資料與待同步操作仍保留；恢復連線後重新執行深度檢查。",
+    ));
+  }
+
   const needsAuth = cloudEnabled && runtime.offline !== true;
   const authReady = !needsAuth
     || (runtime.authState?.status === "authenticated" && Boolean(runtime.accountId));
@@ -520,16 +572,9 @@ function schoolCalendarChecks() {
 
 export function requiresBottomSafeArea(win) {
   const navigator = win?.navigator ?? {};
-  const userAgent = String(navigator.userAgent ?? "");
-  const platform = String(navigator.platform ?? "");
-  const isModernIPadSafari = platform === "MacIntel"
-    && Number(navigator.maxTouchPoints ?? 0) > 1
-    && /Safari/i.test(userAgent)
-    && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS/i.test(userAgent);
-  const isIOSFamily = /iPhone|iPad|iPod/i.test(userAgent) || isModernIPadSafari;
   const isStandalone = navigator.standalone === true
     || Boolean(win?.matchMedia?.("(display-mode: standalone)")?.matches);
-  return isIOSFamily || isStandalone;
+  return isStandalone;
 }
 
 function browserChecks(environment = {}) {
@@ -636,7 +681,7 @@ function browserChecks(environment = {}) {
 function statusFor(results) {
   const failures = results.filter((result) => !result.ok);
   if (failures.some((result) => ["嚴重", "錯誤"].includes(result.severity))) return "發現問題";
-  if (failures.length) return "需要注意";
+  if (failures.some((result) => result.severity === "警告")) return "需要注意";
   return "正常";
 }
 
@@ -659,6 +704,7 @@ function syncHealthIssues(results) {
       if (previous && !previous.resolved) resolveIssue(previous.id, true);
       return;
     }
+    if (result.severity === "資訊") return;
     reportIssue({
       type: result.issueType ?? "health-check",
       fingerprint,
@@ -671,6 +717,20 @@ function syncHealthIssues(results) {
       technicalSummary: `Health check failed: ${result.id}`,
     });
   });
+}
+
+export function manifestConfigurationMatches(manifest, {
+  pageUrl = "https://flowday.invalid/",
+  manifestPath = "./manifest.webmanifest",
+  basePath = "./",
+} = {}) {
+  if (!manifest?.start_url || !manifest?.scope) return false;
+  const manifestUrl = new URL(manifestPath, pageUrl);
+  const expectedScope = new URL(basePath, pageUrl).href;
+  const expectedStart = new URL(`${basePath}#/`, pageUrl).href;
+  const actualScope = new URL(manifest.scope, manifestUrl).href;
+  const actualStart = new URL(manifest.start_url, manifestUrl).href;
+  return actualStart === expectedStart && actualScope === expectedScope;
 }
 
 async function assetChecks(environment = {}) {
@@ -710,9 +770,17 @@ async function assetChecks(environment = {}) {
   try {
     const manifestResponse = await fetcher("./manifest.webmanifest", { cache: "no-store" });
     const manifest = manifestResponse.ok ? await manifestResponse.clone().json() : null;
+    const win = environment.window ?? globalThis.window;
+    const runtimeConfig = environment.runtimeConfig ?? null;
+    const origin = win?.location?.origin || "https://flowday.invalid";
+    const pageUrl = win?.location?.href || `${origin}${runtimeConfig?.basePath || "/"}`;
     checks.push(check(
       "manifest-config",
-      manifest?.start_url === "./#/" && manifest?.scope === "./",
+      manifestConfigurationMatches(manifest, {
+        pageUrl,
+        manifestPath: runtimeConfig?.manifestPath || "./manifest.webmanifest",
+        basePath: runtimeConfig?.basePath || "./",
+      }),
       "錯誤",
       "PWA 啟動路徑不正確",
       manifest ? `start_url ${manifest.start_url}，scope ${manifest.scope}` : "Manifest 無法解析",
@@ -795,10 +863,10 @@ export async function runSystemHealthCheck({
   try {
     const checks = [
       ...stateChecks(state),
-      ...await runtimeChecks(runtime),
+      ...await runtimeChecks(runtime, { deep: true }),
       ...schoolCalendarChecks(),
       ...browserChecks(environment),
-      ...await assetChecks(environment),
+      ...await assetChecks({ ...environment, runtimeConfig: runtime?.config }),
     ];
     const failures = checks.filter((item) => !item.ok);
     const result = {
@@ -809,6 +877,50 @@ export async function runSystemHealthCheck({
       checks,
       summary: {
         passed: checks.length - failures.length,
+        info: failures.filter((item) => item.severity === "資訊").length,
+        warning: failures.filter((item) => item.severity === "警告").length,
+        error: failures.filter((item) => ["錯誤", "嚴重"].includes(item.severity)).length,
+      },
+    };
+    persistResult(result, environment);
+    if (report) syncHealthIssues(checks);
+    return result;
+  } finally {
+    checking = false;
+  }
+}
+
+export async function runQuickHealthCheck({
+  state = {},
+  environment = {},
+  runtime = null,
+  report = false,
+} = {}) {
+  if (checking) return lastResult ?? {
+    status: "需要注意",
+    checkedAt: null,
+    checks: [],
+    summary: { passed: 0, info: 0, warning: 0, error: 0 },
+  };
+  checking = true;
+  try {
+    const checks = [
+      ...stateChecks(state),
+      ...await runtimeChecks(runtime, { deep: false }),
+      ...schoolCalendarChecks(),
+      ...browserChecks(environment),
+    ];
+    const failures = checks.filter((item) => !item.ok);
+    const result = {
+      mode: "quick",
+      status: statusFor(checks),
+      checkedAt: nowIso(),
+      appVersion: APP_METADATA.appVersion,
+      buildId: APP_METADATA.buildId,
+      checks,
+      summary: {
+        passed: checks.length - failures.length,
+        info: failures.filter((item) => item.severity === "資訊").length,
         warning: failures.filter((item) => item.severity === "警告").length,
         error: failures.filter((item) => ["錯誤", "嚴重"].includes(item.severity)).length,
       },
@@ -839,6 +951,7 @@ export function healthSummary() {
   return {
     status: health?.status ?? diagnostics.status,
     checkedAt: health?.checkedAt ?? null,
+    mode: health?.mode === "quick" ? "quick" : health?.checkedAt ? "deep" : null,
     passed: health?.summary?.passed ?? 0,
     warning: health?.summary?.warning ?? 0,
     error: health?.summary?.error ?? 0,

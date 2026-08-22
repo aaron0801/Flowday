@@ -208,7 +208,8 @@ export function navigate(path, { replace = false, bypassGuard = false } = {}) {
       "",
       target,
     );
-    notifyRoute({ restoreScroll: !replace });
+    // 前往新頁應從頁首開始；只有瀏覽器返回／前進才復原該 route 的捲動位置。
+    notifyRoute({ restoreScroll: false });
   };
 
   if (!bypassGuard && runNavigationGuard(() => navigate(path, { replace, bypassGuard: true }))) {

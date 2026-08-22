@@ -7,7 +7,9 @@ import {
 } from "../js/diagnostics/diagnostics.js";
 import {
   __resetHealthCheckForTests,
+  manifestConfigurationMatches,
   requiresBottomSafeArea,
+  runQuickHealthCheck,
   runSystemHealthCheck,
 } from "../js/diagnostics/health-check.js";
 import {
@@ -82,6 +84,9 @@ function healthyRuntime(overrides = {}) {
       },
       async getMetadata(id) {
         return structuredClone(metadata.get(id) ?? null);
+      },
+      async removeMetadata(id) {
+        metadata.delete(id);
       },
       async listOutbox() {
         return [];
@@ -191,6 +196,64 @@ test("Runtime 健康檢查會實際探測 IndexedDB、Schema 3 與 canonical 關
   assert.equal(result.checks.find((item) => item.id === "canonical-relations").ok, true);
 });
 
+test("快速檢查不寫入探測資料，深度檢查會完成暫存寫讀刪", async () => {
+  const runtime = healthyRuntime();
+  let writes = 0;
+  let removals = 0;
+  const putMetadata = runtime.local.putMetadata.bind(runtime.local);
+  const removeMetadata = runtime.local.removeMetadata.bind(runtime.local);
+  runtime.local.putMetadata = async (...args) => {
+    writes += 1;
+    return putMetadata(...args);
+  };
+  runtime.local.removeMetadata = async (...args) => {
+    removals += 1;
+    return removeMetadata(...args);
+  };
+
+  await runQuickHealthCheck({
+    state: healthyState(),
+    runtime,
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  assert.equal(writes, 0);
+  await runSystemHealthCheck({
+    state: healthyState(),
+    runtime,
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  assert.equal(writes, 1);
+  assert.equal(removals, 1);
+});
+
+test("Realtime unavailable 是可降級警告，不會偽裝成整體同步失敗", async () => {
+  const runtime = healthyRuntime({
+    offline: false,
+    config: { cloudDbSchema: 2, supabase: { enabled: true } },
+    authState: { status: "authenticated" },
+    sync: {
+      state: () => ({
+        status: "synced",
+        realtimeStatus: "unavailable",
+        pendingOutbox: 0,
+      }),
+    },
+  });
+  const result = await runQuickHealthCheck({
+    state: healthyState(),
+    runtime,
+    environment: { skipNetwork: true },
+    report: false,
+  });
+  const realtime = result.checks.find((item) => item.id === "realtime-subscription");
+  assert.equal(realtime.ok, false);
+  assert.equal(realtime.severity, "警告");
+  assert.match(realtime.details, /資料仍安全保存在此裝置/);
+  assert.equal(result.summary.error, 0);
+});
+
 test("Outbox 尚有 Schema 3 變更時不得把 synced 當成健康", async () => {
   const runtime = healthyRuntime({
     offline: false,
@@ -231,7 +294,7 @@ test("健康檢查會找出 Schema 3 orphan block", async () => {
   assert.equal(result.checks.find((item) => item.id === "canonical-relations").ok, false);
 });
 
-test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => {
+test("底部安全區只在 standalone 環境要求非零 computed inset", () => {
   assert.equal(requiresBottomSafeArea({
     navigator: { userAgent: "Desktop Browser", platform: "MacIntel", maxTouchPoints: 0 },
     matchMedia: () => ({ matches: false }),
@@ -239,7 +302,7 @@ test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => 
   assert.equal(requiresBottomSafeArea({
     navigator: { userAgent: "iPhone", platform: "iPhone", maxTouchPoints: 5 },
     matchMedia: () => ({ matches: false }),
-  }), true);
+  }), false);
   assert.equal(requiresBottomSafeArea({
     navigator: {
       userAgent: "Mozilla/5.0 Macintosh AppleWebKit/605.1.15 Version/18.0 Mobile Safari/605.1.15",
@@ -247,7 +310,7 @@ test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => 
       maxTouchPoints: 5,
     },
     matchMedia: () => ({ matches: false }),
-  }), true);
+  }), false);
   assert.equal(requiresBottomSafeArea({
     navigator: {
       userAgent: "Mozilla/5.0 Macintosh AppleWebKit/537.36 Chrome/126 Safari/537.36",
@@ -260,6 +323,25 @@ test("底部安全區只在 iOS 或 standalone 環境列為必要檢查", () => 
     navigator: { userAgent: "Desktop Browser", standalone: true },
     matchMedia: () => ({ matches: true }),
   }), true);
+});
+
+test("Manifest 路徑依目前 environment basePath 驗證，不誤判 Staging", () => {
+  assert.equal(manifestConfigurationMatches({
+    start_url: "/Flowday-Staging/#/",
+    scope: "/Flowday-Staging/",
+  }, {
+    pageUrl: "https://aaron0801.github.io/Flowday-Staging/#/settings/system",
+    manifestPath: "/Flowday-Staging/manifest.webmanifest",
+    basePath: "/Flowday-Staging/",
+  }), true);
+  assert.equal(manifestConfigurationMatches({
+    start_url: "/Flowday/#/",
+    scope: "/Flowday/",
+  }, {
+    pageUrl: "https://aaron0801.github.io/Flowday-Staging/#/",
+    manifestPath: "/Flowday-Staging/manifest.webmanifest",
+    basePath: "/Flowday-Staging/",
+  }), false);
 });
 
 test("健康檢查會辨識失效 nextTaskId 為警告", async () => {

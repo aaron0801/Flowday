@@ -1,7 +1,8 @@
 import { showToast } from "../components/feedback.js";
+import { icon } from "../components/icons.js";
 import { reportIssue } from "../diagnostics/diagnostics.js";
 import { openConfirm } from "../modals/sheet.js";
-import { back, navigate, previousRoute, setNavigationGuard } from "../router.js";
+import { navigate, previousRoute, setNavigationGuard } from "../router.js";
 import { html, qs, qsa, raw, setHTML } from "../utils/dom.js";
 
 function routeLabel(route) {
@@ -56,7 +57,9 @@ export function renderDiagnosticReport(root) {
   setHTML(root, html`
     <div class="page editor-page diagnostic-report-page">
       <header class="editor-header">
-        <button class="text-button" type="button" data-report-cancel>取消</button>
+        <button class="icon-button" type="button" data-action="back" data-fallback="/diagnostics" aria-label="返回">
+          ${raw(icon("back"))}
+        </button>
         <h1>回報其他問題</h1>
         <button class="text-button" type="submit" form="diagnostic-report-form" data-report-save>儲存</button>
       </header>
@@ -120,8 +123,6 @@ export function renderDiagnosticReport(root) {
     const error = field?.querySelector(".field-error");
     if (error) error.textContent = "";
   });
-  qs("[data-report-cancel]", root).addEventListener("click", () => back("/diagnostics"));
-
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (submitting) return;

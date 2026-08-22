@@ -107,13 +107,14 @@ test("首頁入口與已完成篩選控制符合 iPhone 44px 觸控範圍", asyn
   assert.match(css, /\.completed-search-control input[\s\S]*font-size: max\(1rem, 16px\)/);
 });
 
-test("首頁以統一 Agenda 呈現今日行程並提供四個真實快速操作", async () => {
+test("首頁以統一 Agenda 呈現今日行程並提供不重複的快速操作", async () => {
   const source = await readFile(new URL("../js/views/home.js", import.meta.url), "utf8");
   assert.match(source, /const allTodayAgenda = dashboard\.sections\.today/);
   assert.match(source, /data-action="view-today-agenda"/);
   assert.match(source, /updateAgendaRouteState\("week"/);
   assert.match(source, /<h3>今日行程<\/h3>/);
-  assert.match(source, /href="#\/quick-paste"/);
+  assert.match(source, /data-action="quick-add"/);
+  assert.doesNotMatch(source, /href="#\/quick-paste"/);
   assert.match(source, /href="#\/inbox"/);
   assert.match(source, /href="#\/today-plan"/);
   assert.match(source, /本週最忙/);

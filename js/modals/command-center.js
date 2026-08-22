@@ -67,9 +67,7 @@ export const COMMAND_CENTER_SHORTCUTS = Object.freeze([
   { id: "courses", group: "pages", label: "課程", detail: "課程資料與資源", kind: "route", value: "/courses" },
   { id: "completed", group: "pages", label: "已完成", detail: "搜尋與恢復完成作業", kind: "route", value: "/assignments/completed" },
   { id: "settings", group: "pages", label: "設定", detail: "偏好、資料與系統", kind: "route", value: "/settings" },
-  { id: "quick-add", group: "actions", label: "快速新增", detail: "用一句話新增內容", kind: "action", value: "quick-add" },
-  { id: "quick-paste", group: "actions", label: "快速貼上", detail: "整理老師公告", kind: "route", value: "/quick-paste" },
-  { id: "search", group: "actions", label: "搜尋", detail: "輸入名稱、日期或內容", kind: "action", value: "search" },
+  { id: "quick-add", group: "common", label: "快速新增", detail: "輸入短句或貼上老師公告", kind: "action", value: "quick-add" },
 ].map((shortcut) => Object.freeze(shortcut)));
 
 const commandShortcutById = new Map(COMMAND_CENTER_SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
@@ -112,7 +110,7 @@ function commandShortcutMarkup(shortcut) {
 function commandShortcutSection({ id, title, shortcuts }) {
   if (!shortcuts.length) return "";
   return raw(html`
-    <section class="command-shortcut-section" aria-labelledby="command-${id}-heading">
+    <section class="command-shortcut-section" data-command-section="${id}" aria-labelledby="command-${id}-heading">
       <h3 id="command-${id}-heading">${title}</h3>
       <div class="command-shortcut-grid">
         ${shortcuts.map(commandShortcutMarkup)}
@@ -200,26 +198,6 @@ export function commandSuggestionsMarkup({
           `))}
         </section>
       `) : ""}
-      ${commandShortcutSection({
-        id: "pages",
-        title: "主要頁面",
-        shortcuts: COMMAND_CENTER_SHORTCUTS.filter((shortcut) => shortcut.group === "pages"),
-      })}
-      ${commandShortcutSection({
-        id: "actions",
-        title: "快速操作",
-        shortcuts: COMMAND_CENTER_SHORTCUTS.filter((shortcut) => shortcut.group === "actions"),
-      })}
-      <section class="command-shortcut-section" aria-labelledby="command-examples-heading">
-        <h3 id="command-examples-heading">也可以直接問 Flowday</h3>
-        <div class="command-query-examples">
-          ${["今天有什麼", "三天內的作業", "本週考試", "無日期作業"].map((query) => raw(html`
-            <button class="command-suggestion" type="button" data-command-suggestion="${query}">
-              ${query}
-            </button>
-          `))}
-        </div>
-      </section>
     </div>
   `;
 }

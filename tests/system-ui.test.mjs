@@ -4,7 +4,12 @@ import { readFile } from "node:fs/promises";
 
 import { APP_METADATA } from "../js/metadata.js";
 import { missingEntityPage } from "../js/components/ui.js";
-import { REQUIRED_ROUTE_NAMES, ROUTES, isKnownHash } from "../js/route-definitions.js";
+import {
+  PRIMARY_ROUTE_NAMES,
+  REQUIRED_ROUTE_NAMES,
+  ROUTES,
+  isKnownHash,
+} from "../js/route-definitions.js";
 
 const root = new URL("../", import.meta.url);
 
@@ -14,6 +19,37 @@ test("主要 route、診斷資訊與安全模式使用同一份 route 定義", (
   assert.equal(isKnownHash("#/diagnostics/info"), true);
   assert.equal(isKnownHash("#/safe-mode"), true);
   assert.equal(isKnownHash("#/missing"), false);
+});
+
+test("只有五個第一層頁面保留底部導覽", async () => {
+  assert.deepEqual(PRIMARY_ROUTE_NAMES, ["home", "week", "assignments", "timetable", "more"]);
+  const app = await readFile(new URL("js/app.js", root), "utf8");
+  assert.match(app, /isPrimaryRouteName/);
+  assert.doesNotMatch(app, /bottomNavRoutes\s*=/);
+  assert.doesNotMatch(app, /const isMoreRoute|const isAssignmentRoute|const isHomeRoute/);
+});
+
+test("共用返回 Header 可容納文字 Action，窄螢幕不把新增拆成直排", async () => {
+  const [layouts, components] = await Promise.all([
+    readFile(new URL("css/layouts.css", root), "utf8"),
+    readFile(new URL("js/components/ui.js", root), "utf8"),
+  ]);
+  assert.match(layouts, /\.back-header[\s\S]*minmax\(var\(--touch-target\), max-content\)/);
+  assert.match(layouts, /\.back-header > :last-child[\s\S]*white-space:\s*nowrap/);
+  assert.match(components, /export function backHeader/);
+});
+
+test("同步與診斷頁不把 Realtime 中斷誤寫成整體同步失敗", async () => {
+  const [accountSync, settings, presentation] = await Promise.all([
+    readFile(new URL("js/views/account-sync.js", root), "utf8"),
+    readFile(new URL("js/views/settings-sections.js", root), "utf8"),
+    readFile(new URL("js/sync/sync-presentation.js", root), "utf8"),
+  ]);
+  assert.match(accountSync, /data-sync-realtime-note/);
+  assert.match(settings, /一般同步/);
+  assert.match(settings, /即時更新/);
+  assert.match(presentation, /資料仍安全保存在此裝置/);
+  assert.doesNotMatch(presentation, /realtime-unavailable/);
 });
 
 test("版本 metadata 與 Service Worker cache 名稱一致", async () => {
@@ -101,6 +137,13 @@ test("診斷與安全操作按鈕具有可讀名稱", async () => {
   assert.match(diagnostics, /複製診斷報告/);
   assert.match(safeView, /清除暫時搜尋與篩選/);
   assert.match(safeView, /重新載入 App Shell/);
+});
+
+test("問題中心深度檢查使用共用安全操作層並可復原按鈕", async () => {
+  const diagnostics = await readFile(new URL("js/views/diagnostics.js", root), "utf8");
+  assert.match(diagnostics, /withPendingButton/);
+  assert.match(diagnostics, /diagnostics:issue-center-health/);
+  assert.match(diagnostics, /系統檢查未完成，資料仍保留/);
 });
 
 test("不存在的作業與課程使用共用可恢復空狀態", async () => {

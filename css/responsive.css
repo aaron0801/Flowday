@@ -68,6 +68,12 @@
     text-align: right;
   }
 
+  .section-heading .text-button {
+    min-width: max-content;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
   .trash-row,
   .notification-row {
     grid-template-columns: minmax(0, 1fr);

@@ -114,6 +114,44 @@ test("收件匣全螢幕頁提供返回鍵且空狀態只有一個新增入口",
   await expect(page.getByRole("heading", { name: "更多", exact: true })).toBeVisible();
 });
 
+test("Level 2 頁面統一顯示返回鍵並隱藏底部導覽", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of [
+    "#/inbox",
+    "#/calendar",
+    "#/exams",
+    "#/courses",
+    "#/semesters",
+    "#/today-plan",
+    "#/timetable/edit",
+    "#/assignments/completed",
+    "#/settings",
+    "#/settings/account",
+    "#/settings/conflicts",
+    "#/settings/personalization",
+    "#/settings/display",
+    "#/settings/notifications",
+    "#/settings/school-calendar",
+    "#/settings/data",
+    "#/settings/trash",
+    "#/settings/system",
+    "#/settings/about",
+    "#/school-calendar",
+    "#/school-calendar/hidden",
+    "#/school-calendar/export",
+    "#/notifications",
+    "#/diagnostics",
+    "#/diagnostics/info",
+    "#/diagnostics/report",
+  ]) {
+    await openApp(page, route);
+    await expect(page.locator("[data-action='back']")).toHaveCount(1);
+    await expect(page.locator(".bottom-nav")).toBeHidden();
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test("iPhone 橫向主要導覽與全螢幕表單仍可返回且不溢位", async ({ page }) => {
   test.setTimeout(75_000);
   await page.setViewportSize({ width: 844, height: 390 });
@@ -156,6 +194,25 @@ test("設定首頁只顯示八個分類入口且診斷不洩漏私人全文", as
   await page.getByRole("link", { name: /技術資訊/ }).click();
   await expect(page.getByText("Local DB Schema")).toBeVisible();
   await expect(page.getByText("背景 Web Push 尚未啟用", { exact: false })).toBeVisible();
+});
+
+test("320px 大字體的個人化列與設定 picker 保持單欄可操作", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openApp(page, "#/settings/personalization");
+  await page.addStyleTag({ content: "html { font-size: 125% !important; }" });
+  const addAlias = page.locator("[data-add-course-alias]");
+  await expect(addAlias).toHaveText("新增");
+  await addAlias.click();
+  const aliasRow = page.locator("[data-course-alias-row]").last();
+  await expect(aliasRow.getByRole("textbox", { name: "別名", exact: true })).toBeVisible();
+  await expect(aliasRow.getByText("對應課程", { exact: true })).toBeVisible();
+  const addBox = await addAlias.boundingBox();
+  expect(addBox.width).toBeGreaterThanOrEqual(44);
+  await expectNoHorizontalOverflow(page);
+
+  await openApp(page, "#/settings/display");
+  await expect(page.locator(".settings-picker-row")).toHaveCount(2);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("Reduce Motion 與 safe-area 樣式存在，底部導覽不遮最後內容", async ({ page }) => {

@@ -213,6 +213,37 @@ export function bindDateSettingRows(root) {
   });
 }
 
+export function settingsPickerRow({ label, name, value, options, description = "" }) {
+  const selected = options.find(([optionValue]) => optionValue === value) ?? options[0];
+  return raw(html`
+    <label class="settings-row settings-picker-row">
+      <span><strong>${label}</strong>${description ? raw(html`<small>${description}</small>`) : ""}</span>
+      <span class="settings-picker-control">
+        <span data-settings-picker-value>${selected?.[1] ?? "未設定"}</span>
+        <span aria-hidden="true">›</span>
+        <select name="${name}" aria-label="${label}">
+          ${options.map(([optionValue, optionLabel]) => raw(html`
+            <option value="${optionValue}" ${optionValue === value ? raw("selected") : ""}>${optionLabel}</option>
+          `))}
+        </select>
+      </span>
+    </label>
+  `);
+}
+
+export function bindSettingsPickerRows(root) {
+  qsa(".settings-picker-row", root).forEach((row) => {
+    const select = row.querySelector("select");
+    const value = row.querySelector("[data-settings-picker-value]");
+    if (!select || !value) return;
+    const sync = () => {
+      value.textContent = select.selectedOptions[0]?.textContent ?? "未設定";
+    };
+    select.addEventListener("change", sync);
+    sync();
+  });
+}
+
 export function checkMarkup({ checked, label, assignmentId, itemId, type = "subtask" }) {
   return raw(html`
     <label class="check-control" aria-label="${checked ? "標示為未完成" : "標示為完成"}：${label}">

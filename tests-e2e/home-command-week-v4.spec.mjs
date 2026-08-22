@@ -44,8 +44,9 @@ test("375px 快速切換中心可直接到本週且最近使用去重", async ({
   const dialog = page.getByRole("dialog", { name: "搜尋 Flowday" });
   await expect(dialog.getByRole("heading", { name: "常用功能" })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "時間範圍" })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "主要頁面" })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "快速操作" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "主要頁面" })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "快速操作" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /快速新增/ })).toBeVisible();
   await dialog.locator('[data-command-shortcut="this-week"]').click();
   await expect(page).toHaveURL(/#\/week$/);
   await expect(page.getByRole("heading", { name: "本週", exact: true })).toBeVisible();

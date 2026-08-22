@@ -16,6 +16,7 @@ export const ROUTES = Object.freeze([
   { name: "exams", pattern: /^#\/exams$/ },
   { name: "inbox", pattern: /^#\/inbox$/ },
   { name: "today-plan", pattern: /^#\/today-plan$/ },
+  { name: "timetable-edit", pattern: /^#\/timetable\/edit$/ },
   { name: "timetable", pattern: /^#\/timetable$/ },
   { name: "semesters", pattern: /^#\/semesters$/ },
   { name: "calendar-item-new", pattern: /^#\/calendar\/new(?:\/(\d{4}-\d{2}-\d{2}))?$/ },
@@ -54,6 +55,7 @@ export const REQUIRED_ROUTE_NAMES = Object.freeze([
   "calendar-item-new",
   "calendar-item-edit",
   "timetable",
+  "timetable-edit",
   "semesters",
   "more",
   "exams",
@@ -91,6 +93,18 @@ export const REQUIRED_ROUTE_NAMES = Object.freeze([
   "settings-system",
   "settings-about",
 ]);
+
+export const PRIMARY_ROUTE_NAMES = Object.freeze([
+  "home",
+  "week",
+  "assignments",
+  "timetable",
+  "more",
+]);
+
+export function isPrimaryRouteName(routeName) {
+  return PRIMARY_ROUTE_NAMES.includes(routeName);
+}
 
 const LEGACY_ROUTE_REDIRECTS = Object.freeze({
   "#/focus": "#/more",

@@ -49,7 +49,7 @@ export async function renderDiagnosticInfo(root, { signal = null } = {}) {
   });
   setHTML(root, html`
     <div class="page diagnostic-info-page">
-      ${backHeader("診斷資訊", "/settings")}
+      ${backHeader("診斷資訊", "/diagnostics")}
 
       <section class="diagnostic-status-banner is-${info.health.status === "正常" ? "healthy" : info.health.status === "發現問題" ? "error" : "warning"}">
         <span>系統狀態</span>

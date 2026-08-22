@@ -90,6 +90,16 @@
   margin-bottom: var(--space-3);
 }
 
+.section-heading > :first-child {
+  min-width: 0;
+}
+
+.section-heading > .text-button,
+.section-heading > .icon-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .section-heading h2 {
   font-size: var(--text-card-title);
 }
@@ -695,9 +705,9 @@
 
 .empty-state {
   display: grid;
-  min-height: 14rem;
+  min-height: 11.5rem;
   place-items: center;
-  padding: var(--space-6) var(--space-5);
+  padding: var(--space-5) var(--space-4);
   text-align: center;
 }
 

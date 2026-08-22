@@ -1,6 +1,7 @@
 import { icon } from "../components/icons.js";
-import { pageHeader } from "../components/ui.js";
+import { backHeader } from "../components/ui.js";
 import { APP_METADATA } from "../metadata.js?v=20";
+import { healthSummary } from "../diagnostics/health-check.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { getSchoolCalendarState } from "../school-calendar/store.js";
 import { getState } from "../state.js";
@@ -36,14 +37,17 @@ function sectionStatus(section) {
       : "尚未載入";
   }
   if (section === "data") return "本機優先保存";
-  if (section === "system") return runtime?.sync?.state?.().status ?? "可檢查";
+  if (section === "system") {
+    const summary = healthSummary();
+    return summary.checkedAt ? `系統狀態：${summary.status}` : "可執行系統檢查";
+  }
   return APP_METADATA.appVersion;
 }
 
 export function renderSettingsHome(root) {
   setHTML(root, html`
     <div class="page settings-page settings-home-page">
-      ${pageHeader({ title: "設定" })}
+      ${backHeader("設定", "/more")}
       <nav class="settings-index settings-group" aria-label="Flowday 設定分類">
         ${SETTINGS_SECTIONS.map(([route, iconName, label]) => raw(html`
           <a class="settings-index-row" href="#/settings/${route}">

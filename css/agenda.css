@@ -191,7 +191,77 @@
 .timetable-today-list {
   display: grid;
   min-width: 0;
-  gap: var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+}
+
+.timetable-context-row {
+  display: flex;
+  min-width: 0;
+  min-height: var(--touch-target);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+.timetable-empty-note,
+.page-context-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.timetable-today-period-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.timetable-today-period-row:last-child {
+  border-bottom: 0;
+}
+
+.timetable-period-time {
+  display: grid;
+  min-width: 0;
+  min-height: calc(var(--touch-target) + var(--space-2));
+  align-content: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-right: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.timetable-period-time strong {
+  color: var(--color-text);
+  font-size: var(--text-label);
+}
+
+.timetable-period-time small {
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.timetable-today-period-content {
+  display: grid;
+  min-width: 0;
+  align-content: stretch;
+  padding: var(--space-1);
+}
+
+.timetable-period-empty {
+  display: grid;
+  min-height: var(--touch-target);
+  place-items: center start;
+  padding-inline: var(--space-3);
+  color: var(--color-text-tertiary);
 }
 
 .timetable-today-item {
@@ -208,6 +278,18 @@
   background: var(--color-surface-secondary);
   color: var(--color-text);
   text-align: left;
+}
+
+.timetable-today-item.without-time {
+  min-height: var(--touch-target);
+  grid-template-columns: var(--space-1) minmax(0, 1fr) auto;
+  padding: var(--space-2);
+  border: 0;
+  background: var(--color-surface);
+}
+
+.timetable-today-item.without-time + .timetable-today-item.without-time {
+  margin-top: var(--space-1);
 }
 
 .timetable-today-item.is-current {
@@ -291,17 +373,19 @@
   border-radius: var(--radius-card);
   background: var(--color-surface-secondary);
   overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .timetable-workweek-grid {
-  width: 100%;
+  width: max(100%, 46rem);
+  min-width: 46rem;
   table-layout: fixed;
   border-spacing: 0;
   color: var(--color-text);
 }
 
 .timetable-time-column {
-  width: 3.5rem;
+  width: 5rem;
 }
 
 .timetable-workweek-grid th,
@@ -327,6 +411,19 @@
   font-size: var(--text-label);
   font-weight: 600;
   text-align: center;
+}
+
+.timetable-workweek-grid thead th:first-child,
+.timetable-workweek-grid tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--color-surface-secondary);
+  box-shadow: 1px 0 0 var(--color-divider);
+}
+
+.timetable-workweek-grid thead th:first-child {
+  z-index: 3;
 }
 
 .timetable-workweek-grid thead th strong,
@@ -374,6 +471,50 @@
   color: var(--color-text);
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+.timetable-workweek-item.is-start {
+  border-radius: var(--radius-button) var(--radius-button) var(--space-1) var(--space-1);
+}
+
+.timetable-workweek-item.is-middle {
+  border-radius: var(--space-1);
+}
+
+.timetable-workweek-item.is-end {
+  border-radius: var(--space-1) var(--space-1) var(--radius-button) var(--radius-button);
+}
+
+.timetable-editor-page .page-context-note {
+  margin-bottom: var(--space-5);
+}
+
+.timetable-editor-list .timetable-editor-row {
+  display: grid;
+  grid-template-columns: var(--space-3) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--touch-target) + var(--space-3));
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.timetable-editor-row .course-dot {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: 50%;
+  background: var(--course-color);
+}
+
+.timetable-editor-row .settings-row-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.timetable-editor-row small {
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
 }
 
 .timetable-workweek-item + .timetable-workweek-item {
@@ -1155,7 +1296,7 @@
   min-width: var(--space-4);
   height: var(--space-4);
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-primary-soft);
   color: var(--color-primary);
 }
@@ -1237,6 +1378,75 @@
 
 .week-range-strip {
   margin-bottom: var(--space-3);
+}
+
+.week-filter-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.week-filter-toolbar .week-filter-strip {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.week-more-filters {
+  min-width: 0;
+}
+
+.week-more-filters > summary {
+  display: inline-flex;
+  min-width: max-content;
+  min-height: var(--touch-target);
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: var(--text-small);
+  font-weight: 650;
+  list-style: none;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.week-more-filters > summary::-webkit-details-marker {
+  display: none;
+}
+
+.week-more-filters[open] {
+  grid-column: 1 / -1;
+}
+
+.week-more-filters[open] > summary {
+  border-color: var(--color-primary);
+  background: var(--color-selection);
+  color: var(--color-primary);
+}
+
+.week-filter-popover {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+}
+
+.week-filter-popover-label {
+  flex: 1 0 100%;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-caption);
+  font-weight: 650;
 }
 
 .week-view-options {
@@ -1596,13 +1806,25 @@ a.agenda-item:active {
     gap: var(--space-2);
   }
 
+  .timetable-today-period-row {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+  }
+
+  .timetable-today-item.without-time {
+    grid-template-columns: var(--space-1) minmax(0, 1fr);
+  }
+
+  .timetable-today-item.without-time .timetable-item-signals {
+    grid-column: 2;
+  }
+
   .timetable-item-signals {
     grid-column: 3;
     justify-items: start;
   }
 
   .timetable-time-column {
-    width: 2.75rem;
+    width: 4.5rem;
   }
 
   .timetable-workweek-grid th,

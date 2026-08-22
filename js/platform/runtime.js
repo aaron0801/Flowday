@@ -9,6 +9,7 @@ import { repositoryToStateInput } from "../data/mappers.js";
 import { FlowdayRepository } from "../data/repository.js";
 import { migrateSchema2EntitiesToSchema3 } from "../data/schema3-migration.js";
 import { SyncEngine } from "../sync/sync-engine.js";
+import { SyncCoordinator } from "../sync/sync-coordinator.js";
 
 let runtime = null;
 
@@ -16,6 +17,7 @@ async function releaseRuntimeResources(target, { includeAuth = false } = {}) {
   if (!target) return;
   target.legacyProjection?.unsubscribe?.();
   target.legacyProjection = null;
+  target.syncCoordinator?.stop?.();
   await target.sync?.stop?.();
   target.local?.close?.();
   if (includeAuth) target.auth?.destroy?.();
@@ -23,11 +25,20 @@ async function releaseRuntimeResources(target, { includeAuth = false } = {}) {
 
 async function installLegacyStateProjection(repository) {
   const state = await import("../state.js");
-  const project = (snapshot = repository.snapshot()) => {
-    state.hydrateDurableState(repositoryToStateInput(snapshot));
+  const project = (snapshot = repository.snapshot(), {
+    sourceAction = "manual",
+    preserveUi = true,
+  } = {}) => {
+    state.hydrateDurableState(repositoryToStateInput(snapshot), {
+      sourceAction,
+      preserveUi,
+    });
   };
-  project();
-  const unsubscribe = repository.subscribe((snapshot) => project(snapshot));
+  project(repository.snapshot(), { sourceAction: "initialize", preserveUi: false });
+  const unsubscribe = repository.subscribe((snapshot, action) => project(snapshot, {
+    sourceAction: action,
+    preserveUi: true,
+  }));
   return { project, unsubscribe };
 }
 
@@ -98,9 +109,10 @@ async function accountRuntime({
       cloudSchemaVersion: config.cloudDbSchema,
     })
     : null;
+  const syncCoordinator = sync ? new SyncCoordinator({ syncEngine: sync }) : null;
   repository.syncEngine = sync;
   if (sync) {
-    const initialSync = await sync.sync("session-restore");
+    const initialSync = await syncCoordinator.syncNow("session-restore");
     if (initialSync.ok) {
       await local.putAccount({
         id: accountId,
@@ -124,6 +136,7 @@ async function accountRuntime({
     local,
     repository,
     sync,
+    syncCoordinator,
     offline,
     schema3Migration,
     legacyProjection,

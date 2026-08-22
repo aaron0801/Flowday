@@ -1,7 +1,11 @@
 import { showToast } from "../components/feedback.js";
-import { backHeader } from "../components/ui.js";
+import { backHeader, bindSettingsPickerRows, settingsPickerRow } from "../components/ui.js";
 import { updatePreferences } from "../data/durable-actions.js";
-import { healthSummary, runSystemHealthCheck } from "../diagnostics/health-check.js";
+import {
+  healthSummary,
+  runQuickHealthCheck,
+  runSystemHealthCheck,
+} from "../diagnostics/health-check.js";
 import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { APP_METADATA, shortGitCommit } from "../metadata.js?v=20";
 import { closeSheet, openConfirm, openSheet } from "../modals/sheet.js";
@@ -10,6 +14,7 @@ import {
   saveNotificationRules,
 } from "../notifications/service.js";
 import { flowdayRuntime } from "../platform/runtime.js";
+import { realtimeStatusLabel, syncStatusLabel } from "../sync/sync-presentation.js";
 import {
   CATEGORY_LABELS,
   DEFAULT_REMINDER_PRESETS,
@@ -454,17 +459,26 @@ export function renderDisplaySettings(root) {
     <section class="page-section">
       <div class="section-heading"><h2>日期與時間</h2></div>
       <div class="settings-group">
-        <label class="settings-field"><span>時區</span><select name="timeZone">
-          ${[["system", "依裝置"], ["Asia/Taipei", "台北（UTC+8）"], ["Asia/Tokyo", "東京（UTC+9）"], ["America/New_York", "紐約"], ["Europe/London", "倫敦"]].map(([value, label]) => raw(html`<option value="${value}" ${preferences.timeZone === value ? raw("selected") : ""}>${label}</option>`))}
-        </select></label>
-        <label class="settings-field"><span>日期格式</span><select name="dateFormat">
-          ${[["month-day", "7 月 30 日"], ["year-month-day", "2026 年 7 月 30 日"], ["iso", "2026-07-30"]].map(([value, label]) => raw(html`<option value="${value}" ${preferences.dateFormat === value ? raw("selected") : ""}>${label}</option>`))}
-        </select></label>
+        ${settingsPickerRow({
+          label: "時區",
+          name: "timeZone",
+          value: preferences.timeZone,
+          options: [["system", "依裝置"], ["Asia/Taipei", "台北（UTC+8）"], ["Asia/Tokyo", "東京（UTC+9）"], ["America/New_York", "紐約"], ["Europe/London", "倫敦"]],
+        })}
+        ${settingsPickerRow({
+          label: "日期格式",
+          name: "dateFormat",
+          value: preferences.dateFormat,
+          options: [["month-day", "7 月 30 日"], ["year-month-day", "2026 年 7 月 30 日"], ["iso", "2026-07-30"]],
+        })}
         <div class="settings-choice-block"><span>一週開始日</span><div class="segmented" role="radiogroup" aria-label="一週開始日">
           <label><input type="radio" name="weekStart" value="monday" ${preferences.weekStart === "monday" ? raw("checked") : ""} />星期一</label>
           <label><input type="radio" name="weekStart" value="sunday" ${preferences.weekStart === "sunday" ? raw("checked") : ""} />星期日</label>
         </div></div>
-        <label class="settings-field"><span>預設截止時間</span><input type="time" name="defaultDeadline" value="${preferences.defaultDeadline}" /><small>選擇截止日期後才會套用；清空代表不預設時間。</small></label>
+        <label class="settings-row settings-time-setting-row">
+          <span><strong>預設截止時間</strong><small>選擇截止日期後才會套用；清空代表不預設時間。</small></span>
+          <input type="time" name="defaultDeadline" value="${preferences.defaultDeadline}" aria-label="預設截止時間" />
+        </label>
       </div>
     </section>
     <section class="page-section">
@@ -488,6 +502,7 @@ export function renderDisplaySettings(root) {
       </div>
     </section>
   `));
+  bindSettingsPickerRows(root);
   root.querySelectorAll("input, select").forEach((input) => {
     input.addEventListener("change", async () => {
       let updates;
@@ -757,25 +772,51 @@ export function renderSchoolCalendarSettings(root) {
 export function renderSystemSettings(root) {
   const runtime = flowdayRuntime();
   const health = healthSummary();
+  const syncState = runtime?.sync?.state?.() ?? {};
   page(root, "系統與診斷", raw(html`
     <section class="page-section">
       <div class="settings-group">
         <div class="settings-row"><span>系統狀態</span><strong>${health.checkedAt ? health.status : "尚未檢查"}</strong></div>
+        <div class="settings-row"><span>最近檢查</span><span>${health.mode === "quick" ? "快速健康檢查" : health.mode === "deep" ? "深度系統檢查" : "尚未檢查"}</span></div>
         <div class="settings-row"><span>本機資料</span><strong>${runtime?.repository ? "已連線" : "需要注意"}</strong></div>
-        <div class="settings-row"><span>同步</span><strong>${runtime?.sync?.state?.().status ?? "離線／未啟用"}</strong></div>
+        <div class="settings-row"><span>一般同步</span><strong>${runtime?.sync ? syncStatusLabel(syncState.status) : "離線／未啟用"}</strong></div>
+        <div class="settings-row settings-row-with-note">
+          <span><strong>即時更新</strong><small>暫時中斷不會讓本機資料遺失，也不代表一般同步失敗。</small></span>
+          <strong>${realtimeStatusLabel(syncState.realtimeStatus)}</strong>
+        </div>
         <a class="settings-action" href="#/diagnostics"><span>問題紀錄</span><span>›</span></a>
         <a class="settings-action" href="#/diagnostics/info"><span>技術資訊</span><span>›</span></a>
         <a class="settings-action" href="#/safe-mode"><span>安全模式與恢復工具</span><span>›</span></a>
+        <button class="settings-action" type="button" data-run-quick-health>
+          <span>快速健康檢查</span><span>›</span>
+        </button>
         <button class="settings-action" type="button" data-run-system-health>
-          <span>立即執行系統檢查</span><span>›</span>
+          <span>執行深度系統檢查</span><span>›</span>
         </button>
       </div>
     </section>
   `));
+  qs("[data-run-quick-health]", root)?.addEventListener("click", async (event) => {
+    const result = await withPendingButton(event.currentTarget, "檢查中…", () => runOperation({
+      key: "diagnostics:quick-health",
+      label: "快速健康檢查",
+      location: "設定 → 系統與診斷",
+      blockedAction: "檢查本機資料、帳號與同步狀態",
+      reason: "快速健康檢查本身未能完整執行",
+      recommendation: "目前資料不會被清除；可改用深度系統檢查取得更多資訊。",
+      routeSensitive: false,
+      execute: () => runQuickHealthCheck({
+        state: getState(),
+        runtime,
+      }),
+    }));
+    showToast(result.ok ? "快速健康檢查已完成" : "快速健康檢查未完成，資料仍保留");
+    renderSystemSettings(root);
+  });
   qs("[data-run-system-health]", root)?.addEventListener("click", async (event) => {
     const result = await withPendingButton(event.currentTarget, "檢查中…", () => runOperation({
       key: "diagnostics:system-health",
-      label: "執行系統檢查",
+        label: "執行深度系統檢查",
       location: "設定 → 系統與診斷",
       blockedAction: "檢查 Flowday 本機資料、同步與 App Shell",
       reason: "系統檢查本身未能完整執行",
@@ -786,7 +827,7 @@ export function renderSystemSettings(root) {
         runtime,
       }),
     }));
-    showToast(result.ok ? "系統檢查已完成" : "系統檢查未完成，資料仍保留");
+    showToast(result.ok ? "深度系統檢查已完成" : "深度系統檢查未完成，資料仍保留");
     renderSystemSettings(root);
   });
 }

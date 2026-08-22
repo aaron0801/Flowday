@@ -1,5 +1,5 @@
 import { icon } from "../components/icons.js";
-import { pageHeader } from "../components/ui.js";
+import { backHeader } from "../components/ui.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { navigate } from "../router.js";
 import { formatLocalDate, getDayDistance } from "../utils/date.js";
@@ -69,15 +69,16 @@ export function examsViewModel(snapshot = {}, {
 export function examsViewMarkup(model) {
   return html`
     <div class="page exams-page">
-      ${pageHeader({
-        eyebrow: `${model.upcomingCount} 場待準備`,
-        title: "考試",
-        action: raw(html`
+      ${backHeader(
+        "考試",
+        "/more",
+        raw(html`
           <a class="icon-button" href="#/exams/new" aria-label="新增考試">
             ${raw(icon("plus"))}
           </a>
         `),
-      })}
+      )}
+      <p class="page-context-count">${model.upcomingCount} 場待準備</p>
       <div class="segmented exam-mode-control" role="group" aria-label="考試顯示範圍">
         <label>
           <input type="radio" name="exam-mode" value="upcoming" ${model.mode === "upcoming" ? raw("checked") : ""} />

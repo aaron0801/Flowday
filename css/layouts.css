@@ -63,7 +63,16 @@ body.is-auth-gate .bottom-nav {
 
 .back-header {
   display: grid;
-  grid-template-columns: var(--touch-target) minmax(0, 1fr) var(--touch-target);
+  grid-template-columns:
+    var(--touch-target)
+    minmax(0, 1fr)
+    minmax(var(--touch-target), max-content);
+}
+
+.back-header > :last-child {
+  min-width: var(--touch-target);
+  justify-self: end;
+  white-space: nowrap;
 }
 
 .back-header h1 {

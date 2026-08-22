@@ -12,6 +12,7 @@ import {
   timetableViewModel,
   timetableWorkweekRows,
 } from "../js/views/timetable.js";
+import { CLASS_PERIODS, classPeriodsForRange } from "../js/courses/class-periods.js";
 import { weekViewMarkup, weekViewModel } from "../js/views/week.js";
 
 const reference = new Date(2026, 6, 29, 12);
@@ -320,7 +321,17 @@ test("課表只保留今日與週一至週五模式，舊模式安全映射且�
   assert.equal(timetableViewModel({ entries, reference, mode: "list" }).mode, "today");
 });
 
-test("週課表由實際上課時間建立共享時間列，不硬編碼參考圖片節次", () => {
+test("課表頁不重複日期摘要，空課表的兩個新增課程入口都有事件綁定", async () => {
+  const model = timetableViewModel({ items: [], entries: [], reference, mode: "today" });
+  const markup = timetableViewMarkup(model);
+  assert.match(markup, new RegExp(`<strong aria-live="polite">${model.periodLabel}</strong>`));
+  assert.doesNotMatch(markup, new RegExp(`<h2[^>]*>${model.periodLabel}</h2>`));
+  assert.match(markup, /完整第 1 至 9 節/);
+  const editor = await readFile(new URL("../js/views/timetable-editor.js", import.meta.url), "utf8");
+  assert.match(editor, /querySelectorAll\("\[data-timetable-add-course\]"\)/);
+});
+
+test("週課表以單一節次設定建立 1 至 9 節，課程資料仍來自帳號", () => {
   const groups = [
     { items: [{ id: "monday", startTime: "09:10", endTime: "10:00" }] },
     { items: [{ id: "tuesday", startTime: "09:10", endTime: "10:00" }] },
@@ -329,12 +340,14 @@ test("週課表由實際上課時間建立共享時間列，不硬編碼參考�
     { items: [] },
   ];
   const rows = timetableWorkweekRows(groups);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].label, "09:10－10:00");
-  assert.deepEqual(rows[0].cells.map((cell) => cell.map((item) => item.id)), [
+  assert.equal(rows.length, 9);
+  assert.equal(rows[1].label, "第 2 節 09:10－10:00");
+  assert.deepEqual(rows[1].cells.map((cell) => cell.map((item) => item.id)), [
     ["monday"], ["tuesday"], [], [], [],
   ]);
-  assert.equal(rows[1].cells[3][0].id, "thursday");
+  assert.equal(rows[5].cells[3][0].id, "thursday");
+  assert.equal(CLASS_PERIODS.length, 9);
+  assert.deepEqual(classPeriodsForRange("10:10", "12:00").map((item) => item.number), [3, 4]);
 });
 
 test("課表以文字辨識正在上課、下一堂與課程異動", () => {
@@ -415,7 +428,8 @@ test("已物化課程保留指定日期且週課表只顯示目前週", () => {
   const model = timetableViewModel({ entries, reference, mode: "workweek" });
   assert.equal(model.allItems.length, 1);
   assert.equal(model.allItems[0].startDate, "2026-07-28");
-  assert.equal(model.workweekRows.length, 1);
+  assert.equal(model.workweekRows.length, 9);
+  assert.equal(model.workweekRows[1].cells[1][0].id, "timetable:course-occurrence:rule-1:2026-07-28");
 });
 
 test("新 View 不直接讀寫正式 state 或 Router", async () => {

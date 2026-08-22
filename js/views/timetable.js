@@ -1,5 +1,9 @@
-import { icon } from "../components/icons.js";
 import { courseStyle, pageHeader } from "../components/ui.js";
+import {
+  CLASS_PERIODS,
+  classPeriodLabel,
+  classPeriodsForRange,
+} from "../courses/class-periods.js";
 import {
   addLocalDays,
   agendaItemsForDate,
@@ -89,41 +93,75 @@ function timetableTemporalState(items = [], reference = new Date()) {
   });
 }
 
-function rowTimeKey(item) {
-  return `${item.startTime || "全天"}|${item.endTime || ""}`;
-}
-
 function rowTimeLabel(item) {
   if (!item.startTime) return "全天";
   return `${item.startTime}${item.endTime ? `－${item.endTime}` : ""}`;
 }
 
-export function timetableWorkweekRows(groups = []) {
-  const rowMap = new Map();
-  groups.forEach((group) => {
+function timetableSegment(item, periods, periodIndex) {
+  const segmentCount = Math.max(1, periods.length);
+  return Object.freeze({
+    ...item,
+    timetableSegment: Object.freeze({
+      position: periodIndex === 0
+        ? (segmentCount === 1 ? "single" : "start")
+        : periodIndex === segmentCount - 1
+          ? "end"
+          : "middle",
+      periodCount: segmentCount,
+    }),
+  });
+}
+
+function emptyCells(count) {
+  return Array.from({ length: count }, () => []);
+}
+
+export function timetableWorkweekRows(groups = [], periods = CLASS_PERIODS) {
+  const rows = periods.map((period) => ({
+    key: `period-${period.number}`,
+    periodNumber: period.number,
+    startTime: period.startTime,
+    endTime: period.endTime,
+    label: `${classPeriodLabel(period)} ${period.startTime}－${period.endTime}`,
+    cells: emptyCells(groups.length),
+  }));
+  const rowByNumber = new Map(rows.map((row) => [row.periodNumber, row]));
+  const customRows = new Map();
+
+  groups.forEach((group, groupIndex) => {
     group.items.forEach((item) => {
-      const key = rowTimeKey(item);
-      if (!rowMap.has(key)) {
-        rowMap.set(key, {
+      const matching = classPeriodsForRange(item.startTime, item.endTime);
+      if (matching.length) {
+        matching.forEach((period, periodIndex) => {
+          rowByNumber.get(period.number)?.cells[groupIndex]
+            .push(timetableSegment(item, matching, periodIndex));
+        });
+        return;
+      }
+      const key = `custom-${item.startTime || "all-day"}-${item.endTime || ""}`;
+      if (!customRows.has(key)) {
+        customRows.set(key, {
           key,
+          periodNumber: null,
           startTime: item.startTime || "",
           endTime: item.endTime || "",
           label: rowTimeLabel(item),
-          cells: Array.from({ length: groups.length }, () => []),
+          cells: emptyCells(groups.length),
         });
       }
-      rowMap.get(key).cells[groups.indexOf(group)].push(item);
+      customRows.get(key).cells[groupIndex].push(timetableSegment(item, [], 0));
     });
   });
-  return [...rowMap.values()]
-    .sort((left, right) => (
-      String(left.startTime || "24:00").localeCompare(String(right.startTime || "24:00"))
-      || String(left.endTime).localeCompare(String(right.endTime))
-    ))
-    .map((row) => Object.freeze({
-      ...row,
-      cells: Object.freeze(row.cells.map((items) => Object.freeze(items))),
-    }));
+
+  const orderedCustomRows = [...customRows.values()].sort((left, right) => (
+    String(left.startTime || "24:00").localeCompare(String(right.startTime || "24:00"))
+    || String(left.endTime).localeCompare(String(right.endTime))
+  ));
+  return [...rows, ...orderedCustomRows].map((row) => Object.freeze({
+    ...row,
+    cells: Object.freeze(row.cells.map((items) => Object.freeze(items))),
+  }));
 }
 
 export function timetableViewModel({
@@ -167,6 +205,13 @@ export function timetableViewModel({
       ? timetableDateLabel(activeDate)
       : timetablePeriodLabel(days),
     selectedItems: Object.freeze(selectedItems),
+    todayRows: Object.freeze(timetableWorkweekRows([{
+      date: activeDate,
+      items: selectedItems,
+    }]).map((row) => Object.freeze({
+      ...row,
+      items: row.cells[0],
+    }))),
     allItems: Object.freeze(allItems),
     workweekRows: Object.freeze(timetableWorkweekRows(groups)),
     currentItemIds: temporalState.currentItemIds,
@@ -206,17 +251,7 @@ function temporalLabel(signals) {
   return "";
 }
 
-function timetableEmpty(title, description) {
-  return raw(html`
-    <div class="agenda-inline-empty">
-      <span class="agenda-inline-empty-icon" aria-hidden="true">${raw(icon("calendar"))}</span>
-      <span><strong>${title}</strong><small>${description}</small></span>
-      <a class="text-button" href="#/courses">管理課程</a>
-    </div>
-  `);
-}
-
-function timetableTodayItem(model, item, onOpenItem) {
+function timetableTodayItem(model, item, onOpenItem, { showTime = true } = {}) {
   const signals = timetableItemSignals(model, item);
   const temporal = temporalLabel(signals);
   const room = item.metadata?.room ?? "";
@@ -229,14 +264,15 @@ function timetableTodayItem(model, item, onOpenItem) {
     signals.changeLabel,
   ].filter(Boolean).join("，");
   const content = raw(html`
-    <span class="timetable-today-time" aria-hidden="true">
-      <strong>${item.startTime || "全天"}</strong>
-      ${item.endTime ? raw(html`<small>${item.endTime}</small>`) : ""}
-    </span>
+    ${showTime ? raw(html`
+      <span class="timetable-today-time" aria-hidden="true">
+        <strong>${item.startTime || "全天"}</strong>
+        ${item.endTime ? raw(html`<small>${item.endTime}</small>`) : ""}
+      </span>
+    `) : ""}
     <span class="timetable-course-accent" style="${courseStyle({ color: item.courseColor })}" aria-hidden="true"></span>
     <span class="timetable-today-copy">
-      <small>${item.courseName || "課程"}</small>
-      <strong>${item.title}</strong>
+      <strong>${item.title || item.courseName || "課程"}</strong>
       ${room ? raw(html`<span>${room}</span>`) : ""}
     </span>
     ${(temporal || signals.changeLabel) ? raw(html`
@@ -246,7 +282,8 @@ function timetableTodayItem(model, item, onOpenItem) {
       </span>
     `) : ""}
   `);
-  const className = `timetable-today-item ${signals.isCurrent ? "is-current" : ""} ${signals.isNext ? "is-next" : ""}`;
+  const segment = item.timetableSegment?.position ?? "single";
+  const className = `timetable-today-item ${showTime ? "" : "without-time"} is-${segment} ${signals.isCurrent ? "is-current" : ""} ${signals.isNext ? "is-next" : ""}`;
   if (typeof onOpenItem === "function") {
     return raw(html`<button class="${className}" type="button" data-agenda-open="${item.id}" aria-label="${ariaLabel}">${content}</button>`);
   }
@@ -257,20 +294,29 @@ function timetableTodayItem(model, item, onOpenItem) {
 }
 
 function timetableTodayMarkup(model, onOpenItem) {
-  if (!model.selectedItems.length) {
-    return timetableEmpty(
-      "今天沒有排課",
-      "課表會依帳號中的課程上課時間自動整理。",
-    );
-  }
   return raw(html`
     <section class="timetable-today-section" aria-labelledby="timetable-today-heading">
       <div class="section-heading">
-        <h2 id="timetable-today-heading">${model.selectedDateLabel}</h2>
+        <h2 id="timetable-today-heading">完整節次</h2>
         <span class="section-count">${model.selectedItems.length} 堂</span>
       </div>
-      <div class="timetable-today-list">
-        ${model.selectedItems.map((item) => timetableTodayItem(model, item, onOpenItem))}
+      ${model.selectedItems.length ? "" : raw(html`
+        <p class="timetable-empty-note">今天沒有排課；完整節次仍保留，方便確認空堂。</p>
+      `)}
+      <div class="timetable-today-list" aria-label="${model.selectedDateLabel}完整節次">
+        ${model.todayRows.map((row) => raw(html`
+          <div class="timetable-today-period-row">
+            <span class="timetable-period-time">
+              <strong>${row.periodNumber ? `第 ${row.periodNumber} 節` : "其他"}</strong>
+              <small>${row.startTime || "全天"} ${row.endTime ? `–${row.endTime}` : ""}</small>
+            </span>
+            <span class="timetable-today-period-content" aria-label="${row.items.length ? `${row.items.length} 堂課` : "空堂"}">
+              ${row.items.length
+                ? row.items.map((item) => timetableTodayItem(model, item, onOpenItem, { showTime: false }))
+                : raw(html`<span class="timetable-period-empty">—<span class="sr-only">空堂</span></span>`)}
+            </span>
+          </div>
+        `))}
       </div>
     </section>
   `);
@@ -289,7 +335,8 @@ function timetableWorkweekItem(model, item, onOpenItem) {
     ${room ? raw(html`<small>${room}</small>`) : ""}
     ${(temporal || signals.changeLabel) ? raw(html`<span>${temporal || signals.changeLabel}</span>`) : ""}
   `);
-  const className = `timetable-workweek-item ${signals.isCurrent ? "is-current" : ""} ${signals.isNext ? "is-next" : ""}`;
+  const segment = item.timetableSegment?.position ?? "single";
+  const className = `timetable-workweek-item is-${segment} ${signals.isCurrent ? "is-current" : ""} ${signals.isNext ? "is-next" : ""}`;
   if (typeof onOpenItem === "function") {
     return raw(html`<button class="${className}" type="button" data-agenda-open="${item.id}" aria-label="${ariaLabel}">${content}</button>`);
   }
@@ -300,20 +347,18 @@ function timetableWorkweekItem(model, item, onOpenItem) {
 }
 
 function timetableWorkweekMarkup(model, onOpenItem) {
-  if (!model.workweekRows.length) {
-    return timetableEmpty(
-      "這週沒有排課",
-      "尚未設定的課程不會被 Flowday 自行補上。",
-    );
-  }
+  const itemCount = model.groups.reduce((total, group) => total + group.items.length, 0);
   return raw(html`
+    ${itemCount ? "" : raw(html`
+      <p class="timetable-empty-note">這週尚未排課；空白課表不會自行加入範例課程。</p>
+    `)}
     <div class="timetable-workweek-scroll" role="region" aria-label="週一至週五完整課表" tabindex="0">
       <table class="timetable-workweek-grid">
         <caption class="sr-only">${model.periodLabel}，週一至週五課表</caption>
         <colgroup><col class="timetable-time-column" /><col span="5" /></colgroup>
         <thead>
           <tr>
-            <th scope="col">時間</th>
+            <th scope="col">節次</th>
             ${model.groups.map((group) => raw(html`
               <th scope="col"><strong>${group.shortWeekday}</strong><small>${formatLocalDate(group.date)}</small></th>
             `))}
@@ -322,7 +367,10 @@ function timetableWorkweekMarkup(model, onOpenItem) {
         <tbody>
           ${model.workweekRows.map((row) => raw(html`
             <tr>
-              <th scope="row"><span>${row.startTime || "全天"}</span>${row.endTime ? raw(html`<small>${row.endTime}</small>`) : ""}</th>
+              <th scope="row">
+                <span>${row.periodNumber ? `第 ${row.periodNumber} 節` : "其他"}</span>
+                <small>${row.startTime || "全天"}${row.endTime ? `–${row.endTime}` : ""}</small>
+              </th>
               ${row.cells.map((items, index) => raw(html`
                 <td aria-label="${model.groups[index].label}，${items.length ? `${items.length} 堂課` : "空堂"}">
                   ${items.length
@@ -344,11 +392,14 @@ export function timetableViewMarkup(model, {
   return html`
     <div class="page agenda-page timetable-page">
       ${pageHeader({
-        eyebrow: model.periodLabel,
         title: "課表",
-        action: raw(html`<button class="text-button" type="button" data-agenda-today>今天</button>`),
+        action: raw(html`<a class="text-button" href="#/timetable/edit">編輯課表</a>`),
       })}
       ${timetableModeControl(model)}
+      <div class="timetable-context-row">
+        <span>${model.mode === "today" ? "完整第 1 至 9 節" : "週一至週五"}</span>
+        <button class="text-button" type="button" data-agenda-today>回到今天</button>
+      </div>
       ${agendaPeriodNavigation({
         label: model.periodLabel,
         previousLabel: model.mode === "today" ? "查看前一天課表" : "查看上一週課表",

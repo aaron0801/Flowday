@@ -1,8 +1,10 @@
 import { icon } from "../components/icons.js";
 import { backHeader, missingEntityPage } from "../components/ui.js";
+import { CLASS_PERIODS } from "../courses/class-periods.js";
 import { createCourseScheduleService } from "../courses/schedule-service.js";
 import { runOperation } from "../diagnostics/operations.js";
 import { openCourseScheduleImport } from "../modals/course-schedule-import.js";
+import { openCourseForm } from "../modals/course-form.js";
 import { openConfirm } from "../modals/sheet.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { setNavigationGuard } from "../router.js";
@@ -40,6 +42,25 @@ function ruleSummary(rule) {
   return `${WEEKDAYS[rule.weekday] ?? "未設定星期"}・${rule.start_time}－${rule.end_time}・${pattern}${weeks}`;
 }
 
+function matchingPeriodNumber(time, boundary) {
+  const value = String(time ?? "").slice(0, 5);
+  return CLASS_PERIODS.find((period) => period[boundary] === value)?.number ?? null;
+}
+
+function periodOptions(selectedNumber, existingTime) {
+  const selected = selectedNumber == null ? null : Number(selectedNumber);
+  const custom = existingTime && !Number.isInteger(selected);
+  return raw(html`
+    <option value="" ${!custom && !Number.isInteger(selected) ? raw("selected") : ""}>選擇節次</option>
+    ${custom ? raw(html`<option value="custom" selected>保留自訂時間 ${existingTime}</option>`) : ""}
+    ${CLASS_PERIODS.map((period) => raw(html`
+      <option value="${period.number}" ${period.number === selected ? raw("selected") : ""}>
+        第 ${period.number} 節・${period.startTime}－${period.endTime}
+      </option>
+    `))}
+  `);
+}
+
 export function courseSchedulePageMarkup(course, rules, exceptions, semesters, editor = { kind: "", id: "" }) {
   const editingRule = editor.kind === "rule"
     ? rules.find((row) => row.id === editor.id) ?? null
@@ -54,9 +75,12 @@ export function courseSchedulePageMarkup(course, rules, exceptions, semesters, e
         <span class="eyebrow">${course.name}</span>
         <h1>上課規則與臨時異動</h1>
         <p>固定課表與指定日期的異動分開保存；停課或換教室不會改壞整學期規則。</p>
-        <button class="button secondary course-schedule-import-entry" type="button" data-schedule-import>
-          ${raw(icon("upload"))}<span>匯入 CSV／TSV／ICS 課表</span>
-        </button>
+        <div class="course-schedule-entry-actions">
+          <button class="button secondary" type="button" data-schedule-edit-course>編輯課程資料</button>
+          <button class="button secondary course-schedule-import-entry" type="button" data-schedule-import>
+            ${raw(icon("upload"))}<span>匯入 CSV／TSV／ICS 課表</span>
+          </button>
+        </div>
       </section>
 
       <section class="page-section" aria-labelledby="course-rules-heading">
@@ -113,6 +137,8 @@ export function courseSchedulePageMarkup(course, rules, exceptions, semesters, e
 
 function ruleEditorMarkup(rule, semesters) {
   const pattern = rule?.week_pattern ?? "all";
+  const startPeriod = matchingPeriodNumber(rule?.start_time, "startTime");
+  const endPeriod = matchingPeriodNumber(rule?.end_time, "endTime");
   return raw(html`
     <section class="fullscreen-inline-editor" aria-labelledby="schedule-rule-form-heading">
       <form data-schedule-rule-form>
@@ -130,8 +156,14 @@ function ruleEditorMarkup(rule, semesters) {
               </select>
             </label>
             <div class="form-time-grid">
-              <label>開始時間<input name="startTime" type="time" value="${rule?.start_time ?? "09:00"}" required></label>
-              <label>結束時間<input name="endTime" type="time" value="${rule?.end_time ?? "11:00"}" required></label>
+              <label>開始節次
+                <select name="startPeriod" required>${periodOptions(startPeriod, rule?.start_time)}</select>
+                <input name="startTime" type="hidden" value="${rule?.start_time ?? ""}">
+              </label>
+              <label>結束節次
+                <select name="endPeriod" required>${periodOptions(endPeriod, rule?.end_time)}</select>
+                <input name="endTime" type="hidden" value="${rule?.end_time ?? ""}">
+              </label>
             </div>
             <label>週次規則
               <select name="weekPattern">
@@ -202,13 +234,15 @@ function exceptionEditorMarkup(item, rules) {
 function editorPayload(form, kind, courseId) {
   const values = new FormData(form);
   if (kind === "rule") {
+    const startPeriod = CLASS_PERIODS.find((period) => period.number === Number(values.get("startPeriod")));
+    const endPeriod = CLASS_PERIODS.find((period) => period.number === Number(values.get("endPeriod")));
     return {
       id: values.get("id") || undefined,
       course_id: courseId,
       semester_id: values.get("semesterId") || null,
       weekday: Number(values.get("weekday")),
-      start_time: values.get("startTime"),
-      end_time: values.get("endTime"),
+      start_time: startPeriod?.startTime ?? values.get("startTime"),
+      end_time: endPeriod?.endTime ?? values.get("endTime"),
       week_pattern: values.get("weekPattern"),
       week_numbers: String(values.get("weekNumbers") ?? "").split(/[,，\s]+/).filter(Boolean).map(Number),
       valid_from: values.get("validFrom") || null,
@@ -231,7 +265,7 @@ function editorPayload(form, kind, courseId) {
 }
 
 export function renderCourseSchedule(root, courseId) {
-  const course = getCourse(courseId);
+  let course = getCourse(courseId);
   const context = repositoryContext();
   if (!course || !context) {
     setHTML(root, missingEntityPage({
@@ -247,6 +281,7 @@ export function renderCourseSchedule(root, courseId) {
   const editor = { kind: "", id: "", dirty: false, pending: false };
 
   const paint = () => {
+    course = getCourse(courseId) ?? course;
     const rules = service.listRules().filter((row) => row.course_id === course.id);
     const ruleIds = new Set(rules.map((row) => row.id));
     const exceptions = service.listExceptions().filter((row) => ruleIds.has(row.schedule_rule_id));
@@ -297,6 +332,9 @@ export function renderCourseSchedule(root, courseId) {
   };
 
   const bind = (rules, exceptions) => {
+    qs("[data-schedule-edit-course]", root)?.addEventListener("click", () => {
+      openCourseForm({ courseId: course.id, onSaved: paint });
+    });
     qs("[data-schedule-import]", root)?.addEventListener("click", () => {
       const defaultSemesterId = rules.find((row) => row.semester_id)?.semester_id ?? "";
       openCourseScheduleImport({
@@ -319,6 +357,11 @@ export function renderCourseSchedule(root, courseId) {
       const kind = form.matches("[data-schedule-rule-form]") ? "rule" : "exception";
       const submit = form.querySelector("[type='submit']");
       const errorNode = qs("[data-schedule-error]", form);
+      const payload = editorPayload(form, kind, course.id);
+      if (kind === "rule" && (!payload.start_time || !payload.end_time || payload.end_time <= payload.start_time)) {
+        errorNode.textContent = "請選擇有效的開始與結束節次；結束節次必須晚於開始節次。";
+        return;
+      }
       editor.pending = true;
       submit.disabled = true;
       submit.textContent = "儲存中";
@@ -329,8 +372,8 @@ export function renderCourseSchedule(root, courseId) {
         blockedAction: "儲存課表內容",
         recommendation: "輸入內容仍保留在畫面上，請修正後重試。",
         execute: () => kind === "rule"
-          ? service.saveRule(editorPayload(form, kind, course.id))
-          : service.saveException(editorPayload(form, kind, course.id)),
+          ? service.saveRule(payload)
+          : service.saveException(payload),
       });
       editor.pending = false;
       if (operation.ok && operation.value?.ok) return closeEditor();

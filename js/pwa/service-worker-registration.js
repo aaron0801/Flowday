@@ -91,7 +91,10 @@ async function prepareServiceWorkerUpdate({
   readBlockers = pendingUpdateBlockers,
 } = {}) {
   try {
-    if (runtime?.sync) await runtime.sync.sync("app-update");
+    if (runtime?.sync) {
+      await (runtime.syncCoordinator?.syncNow("app-update")
+        ?? runtime.sync.sync("app-update"));
+    }
   } catch (error) {
     return { safe: false, reason: "sync-failed", error };
   }

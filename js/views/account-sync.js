@@ -4,21 +4,14 @@ import { runOperation, withPendingButton } from "../diagnostics/operations.js";
 import { openConfirm } from "../modals/sheet.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { navigate } from "../router.js";
+import {
+  databaseStatusLabel,
+  networkStatusLabel,
+  realtimeStatusLabel,
+  realtimeStatusMessage,
+  syncStatusLabel,
+} from "../sync/sync-presentation.js";
 import { html, qs, raw, safeExternalUrl, setHTML } from "../utils/dom.js";
-
-function syncLabel(status) {
-  return {
-    idle: "等待同步",
-    "waiting-sync": "等待雲端支援",
-    syncing: "同步中",
-    synced: "已同步",
-    offline: "離線",
-    failed: "同步失敗",
-    conflict: "發生衝突",
-    "cloud-unavailable": "雲端暫時無法使用",
-    "realtime-unavailable": "即時更新暫停",
-  }[status] ?? "等待同步";
-}
 
 function maskedEmail(email = "") {
   const [name, domain] = email.split("@");
@@ -53,12 +46,18 @@ export async function renderAccountSync(root, { signal = null } = {}) {
       <section class="page-section">
         <div class="section-heading"><h2>同步</h2></div>
         <div class="settings-group">
-          <div class="settings-row"><span>狀態</span><strong data-sync-status>${syncLabel(syncState.status)}</strong></div>
-          <div class="settings-row"><span>等待同步</span><span>${outbox.filter((item) => item.status !== "conflict").length} 項</span></div>
+          <div class="settings-row"><span>狀態</span><strong data-sync-status>${syncStatusLabel(syncState.status)}</strong></div>
+          <div class="settings-row"><span>網路</span><span data-sync-network>${networkStatusLabel(syncState.networkStatus)}</span></div>
+          <div class="settings-row"><span>雲端資料庫</span><span data-sync-database>${databaseStatusLabel(syncState.databaseStatus)}</span></div>
+          <div class="settings-row settings-row-with-note">
+            <span><strong>即時更新</strong><small data-sync-realtime-note>${realtimeStatusMessage(syncState.realtimeStatus)}</small></span>
+            <span data-sync-realtime>${realtimeStatusLabel(syncState.realtimeStatus)}</span>
+          </div>
+          <div class="settings-row"><span>等待同步</span><span data-sync-pending>${outbox.filter((item) => item.status !== "conflict").length} 項</span></div>
           <a class="settings-action" href="#/settings/conflicts">
-            <span>衝突</span><span>${conflicts.length} 項&nbsp;›</span>
+            <span data-sync-conflict-label>${conflicts.length ? `資料已安全保存，但有 ${conflicts.length} 筆需要處理` : "衝突"}</span><span data-sync-conflict-count>${conflicts.length} 項&nbsp;›</span>
           </a>
-          <div class="settings-row"><span>最後同步</span><span>${syncState.lastSuccessfulSync ? new Date(syncState.lastSuccessfulSync).toLocaleString("zh-TW") : "尚未完成"}</span></div>
+          <div class="settings-row"><span>最後同步</span><span data-sync-last>${syncState.lastSuccessfulSync ? new Date(syncState.lastSuccessfulSync).toLocaleString("zh-TW") : "尚未完成"}</span></div>
           <button class="settings-action" type="button" data-sync-now>立即同步</button>
         </div>
       </section>
@@ -71,13 +70,56 @@ export async function renderAccountSync(root, { signal = null } = {}) {
         </div>
       </section>
 
-      <section class="page-section danger-settings">
+      <section class="page-section">
+        <div class="section-heading"><h2>帳號</h2></div>
         <button class="button secondary full" type="button" data-sign-out>登出</button>
-        <button class="button ghost danger-text full" type="button" data-clear-local>清除這台裝置的帳號資料</button>
-        <button class="button ghost danger-text full" type="button" data-delete-cloud>刪除我的 Flowday 雲端資料</button>
+      </section>
+      <section class="page-section danger-settings">
+        <div class="section-heading"><h2>資料管理</h2></div>
+        <button class="button ghost danger-text full" type="button" data-clear-local>清除這台裝置資料</button>
+      </section>
+      <section class="page-section danger-zone">
+        <div class="section-heading"><h2>危險操作</h2></div>
+        <p class="section-note">永久刪除雲端資料無法復原，且不會刪除 Google 帳號。</p>
+        <button class="button ghost danger-text full" type="button" data-delete-cloud>刪除 Flowday 雲端資料</button>
       </section>
     </div>
   `);
+
+  let disposed = false;
+  let refreshVersion = 0;
+  const refreshSummary = async () => {
+    const version = ++refreshVersion;
+    const [latestOutbox, latestConflicts] = await Promise.all([
+      runtime?.local?.listOutbox?.() ?? [],
+      runtime?.local?.listConflicts?.() ?? [],
+    ]);
+    if (disposed || signal?.aborted || version !== refreshVersion) return;
+    const latest = runtime?.sync?.state?.() ?? { status: runtime?.offline ? "offline" : "idle" };
+    const setText = (selector, value) => {
+      const target = qs(selector, root);
+      if (target) target.textContent = value;
+    };
+    setText("[data-sync-status]", syncStatusLabel(latest.status));
+    setText("[data-sync-network]", networkStatusLabel(latest.networkStatus));
+    setText("[data-sync-database]", databaseStatusLabel(latest.databaseStatus));
+    setText("[data-sync-realtime]", realtimeStatusLabel(latest.realtimeStatus));
+    setText("[data-sync-realtime-note]", realtimeStatusMessage(latest.realtimeStatus));
+    const pendingCount = latestOutbox.filter((item) => item.status !== "conflict").length;
+    setText("[data-sync-pending]", `${pendingCount} 項`);
+    setText("[data-sync-conflict-label]", latestConflicts.length
+      ? `資料已安全保存，但有 ${latestConflicts.length} 筆需要處理`
+      : "衝突");
+    setText("[data-sync-conflict-count]", `${latestConflicts.length} 項 ›`);
+    setText("[data-sync-last]", latest.lastSuccessfulSync
+      ? new Date(latest.lastSuccessfulSync).toLocaleString("zh-TW")
+      : "尚未完成");
+  };
+  const unsubscribeSync = runtime?.sync?.subscribe?.(() => {
+    refreshSummary().catch(() => {
+      // 狀態摘要失敗不得影響同步本身；深度檢查會安全探測資料層。
+    });
+  });
 
   qs("[data-sync-now]", root)?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
@@ -90,14 +132,15 @@ export async function renderAccountSync(root, { signal = null } = {}) {
       recommendation: "本機資料與待同步操作仍安全保留；連線恢復後可再次同步。",
       routeSensitive: false,
       timeoutMs: 20_000,
-      execute: () => runtime.sync?.sync("manual"),
+      execute: () => runtime.syncCoordinator?.syncNow("manual")
+        ?? runtime.sync?.sync("manual"),
     }));
     showToast(operation.ok && operation.value?.fullySynced
       ? "同步已完成"
       : operation.ok && operation.value?.ok
         ? `仍有 ${operation.value.pending ?? outbox.length} 項安全保留在這台裝置，等待雲端支援`
         : "目前無法完成同步，本機資料仍安全保留");
-    await renderAccountSync(root);
+    await refreshSummary();
   });
   qs("[data-sign-out]", root)?.addEventListener("click", () => openConfirm({
     title: "登出 Flowday？",
@@ -187,4 +230,8 @@ export async function renderAccountSync(root, { signal = null } = {}) {
       },
     }),
   }));
+  return () => {
+    disposed = true;
+    unsubscribeSync?.();
+  };
 }

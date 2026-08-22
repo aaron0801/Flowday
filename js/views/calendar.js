@@ -1,5 +1,5 @@
 import { icon } from "../components/icons.js";
-import { pageHeader } from "../components/ui.js";
+import { backHeader } from "../components/ui.js";
 import {
   addLocalDays,
   agendaItemsForDate,
@@ -429,20 +429,17 @@ export function calendarViewMarkup(model, {
   const today = localDateKey(reference);
   return html`
     <div class="page agenda-page calendar-page">
-      ${pageHeader({
-        eyebrow: model.mode === "month"
-          ? `${model.monthItemCount} 項行程`
-          : model.periodLabel,
-        title: "行事曆",
-        secondaryAction: typeof onCreate === "function" ? raw(html`
-          <button class="icon-button" type="button" data-calendar-create aria-label="新增安排">
-            ${raw(icon("plus"))}
-          </button>
-        `) : "",
-        action: raw(html`
+      ${backHeader("行事曆", "/more", raw(html`
+        <span class="header-actions">
           <button class="text-button" type="button" data-agenda-today>今天</button>
-        `),
-      })}
+          ${typeof onCreate === "function" ? raw(html`
+            <button class="icon-button" type="button" data-calendar-create aria-label="新增安排">
+              ${raw(icon("plus"))}
+            </button>
+          `) : ""}
+        </span>
+      `))}
+      <p class="page-context-count">${model.mode === "month" ? `${model.monthItemCount} 項行程` : model.periodLabel}</p>
       ${calendarModeControl(model)}
       ${calendarFilterControl(model)}
       ${agendaPeriodNavigation({

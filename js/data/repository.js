@@ -1,4 +1,5 @@
 import { ENTITY_TYPES } from "./schema.js";
+import { semanticallyEqualEntities } from "../sync/entity-comparison.js";
 
 export class FlowdayRepository {
   constructor(localDatabase, {
@@ -153,21 +154,30 @@ export class FlowdayRepository {
     return { ok: true, mutationCount: mutations.length };
   }
 
-  async applyRemoteRows(entityType, rows) {
+  async applyRemoteRows(entityType, rows, {
+    protectedEntityIds = new Set(),
+    force = false,
+  } = {}) {
     const collection = this.cache.get(entityType);
+    let changed = false;
+    let semanticChanged = false;
     for (const row of rows) {
       if (row.user_id !== this.accountId) continue;
+      if (!force && protectedEntityIds.has(row.id)) continue;
       const local = collection.get(row.id);
       if (!local || Number(row.revision) > Number(local.revision)) {
+        if (!local || !semanticallyEqualEntities(local, row)) semanticChanged = true;
         const persisted = await this.local.applyRemoteEntity({
           entityType,
           entity: row,
           createSnapshot: Boolean(local),
         });
         collection.set(row.id, persisted);
+        changed = true;
       }
     }
-    this.notify("remote", { entityType });
+    if (semanticChanged) this.notify("remote", { entityType });
+    return changed;
   }
 
   subscribe(listener) {

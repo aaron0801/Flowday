@@ -8,6 +8,7 @@ import {
 } from "../components/ui.js";
 import { openAddMenu } from "../modals/add-menu.js";
 import { openCommandCenter } from "../modals/command-center.js";
+import { openQuickAdd } from "../modals/quick-add.js";
 import { openConfirm } from "../modals/sheet.js";
 import { navigate } from "../router.js";
 import { runOperation } from "../diagnostics/operations.js";
@@ -211,10 +212,12 @@ function renderHomeBrief(dashboard) {
         <h2 id="home-brief-heading">今日摘要</h2>
         <p>${facts.length ? facts.join("・") : "今天目前沒有必須處理的事項"}</p>
       </div>
-      <p class="home-assistant-copy">
-        <span aria-hidden="true">Flowday</span>
-        ${dashboard.assistant}
-      </p>
+      ${facts.length ? raw(html`
+        <p class="home-assistant-copy">
+          <span aria-hidden="true">Flowday</span>
+          ${dashboard.assistant}
+        </p>
+      `) : ""}
     </section>
   `);
 }
@@ -222,8 +225,7 @@ function renderHomeBrief(dashboard) {
 function renderHomeQuickActions() {
   return raw(html`
     <nav class="home-quick-actions" aria-label="首頁快速操作">
-      <button type="button" data-action="add-assignment">新增</button>
-      <a href="#/quick-paste">快速貼上</a>
+      <button type="button" data-action="quick-add">快速新增</button>
       <a href="#/inbox">收件匣</a>
       <a href="#/today-plan">加入今天</a>
     </nav>
@@ -455,18 +457,9 @@ export function renderHome(root) {
 
         ${modules.preclass ? raw(preclassCardMarkup(preclass)) : ""}
 
-        ${modules.focus
-          ? focus
-            ? renderFocusCard(focus)
-            : renderCompactPrompt({
-                title: "目前沒有進行中的作業",
-                description: "新增作業，或從現有作業安排下一步。",
-                actionLabel: "新增作業",
-                action: "add-assignment",
-              })
-          : ""}
+        ${modules.focus && focus ? renderFocusCard(focus) : ""}
 
-        ${modules.today ? raw(html`
+        ${modules.today && (todayAgenda.length || today.length) ? raw(html`
           <section class="page-section">
             <div class="section-heading">
               <h2>今天</h2>
@@ -565,6 +558,9 @@ export function renderHome(root) {
 }
 
 function bindHome(root, { preclass = null } = {}) {
+  root.querySelectorAll("[data-action='quick-add']").forEach((button) => {
+    button.addEventListener("click", () => openQuickAdd());
+  });
   root.querySelectorAll("[data-action='add-assignment']").forEach((button) => {
     button.addEventListener("click", () => openAddMenu());
   });

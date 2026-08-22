@@ -30,6 +30,7 @@ import {
   setNavigationGuard,
 } from "./router.js";
 import { startSchoolCalendarReminderChecks } from "./school-calendar/reminders.js";
+import { isPrimaryRouteName } from "./route-definitions.js";
 import {
   initializeSchoolCalendar,
   subscribeSchoolCalendar,
@@ -39,7 +40,11 @@ import {
   agendaRuntimeSnapshot,
   updateAgendaRouteState,
 } from "./agenda/runtime.js";
-import { getState, prepareAssignmentListForRoute } from "./state.js";
+import {
+  getState,
+  prepareAssignmentListForRoute,
+  subscribe as subscribeState,
+} from "./state.js";
 import { qs } from "./utils/dom.js";
 import { applyDisplayPreferences } from "./utils/theme.js";
 import { initViewportSupport } from "./utils/viewport.js";
@@ -76,6 +81,7 @@ import { renderHiddenSchoolEvents } from "./views/school-calendar-hidden.js";
 import { renderSettingsHome } from "./views/settings-home.js";
 import { renderSemesters } from "./views/semesters.js";
 import { renderTimetable } from "./views/timetable.js";
+import { renderTimetableEditor } from "./views/timetable-editor.js";
 import { renderTodayPlan } from "./views/today-plan.js";
 import {
   renderAboutSettings,
@@ -95,6 +101,30 @@ let renderedRouteName = currentRoute().name;
 let announcedRouteHash = "";
 let activeRouteCleanup = null;
 let activeRenderController = null;
+let remoteRefreshFrame = 0;
+
+const REMOTE_REFRESH_ROUTE_NAMES = new Set([
+  "home",
+  "week",
+  "assignments",
+  "completed-assignments",
+  "assignment-detail",
+  "courses",
+  "course-detail",
+  "exams",
+  "exam-detail",
+  "inbox",
+  "today-plan",
+  "timetable",
+  "timetable-edit",
+  "calendar",
+  "more",
+  "notifications",
+  "settings",
+  "settings-account",
+  "settings-conflicts",
+  "settings-trash",
+]);
 
 function routeLocation(route) {
   const labels = {
@@ -116,6 +146,7 @@ function routeLocation(route) {
     inbox: "收件匣",
     "today-plan": "首頁 → 今天計畫",
     timetable: "課表",
+    "timetable-edit": "課表 → 編輯課表",
     semesters: "更多 → 學期管理",
     more: "更多",
     "course-detail": "課程詳情",
@@ -219,7 +250,13 @@ function renderTimetableRoute() {
     entries: snapshot.timetableEntries,
     weekStart: snapshot.weekStart,
     onStateChange: (nextState) => updateAgendaRouteState("timetable", nextState),
-    onOpenItem: openAgendaItem,
+    onOpenItem: (item) => {
+      if (item.courseId) {
+        navigate(`/courses/${encodeURIComponent(item.courseId)}/schedule`);
+        return;
+      }
+      openAgendaItem(item);
+    },
   });
 }
 
@@ -288,6 +325,7 @@ async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
     "course-detail": () => renderCourseDetail(app, route.id),
     "course-schedule": () => renderCourseSchedule(app, route.id),
     timetable: () => renderTimetableRoute(),
+    "timetable-edit": () => renderTimetableEditor(app),
     semesters: () => renderSemesters(app),
     more: () => renderMore(app),
     diagnostics: () => renderDiagnostics(app),
@@ -336,23 +374,7 @@ async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
   if (signal.aborted) return;
   document.body.classList.toggle(
     "is-fullscreen-route",
-    [
-      "assignment-edit",
-      "project-editor",
-      "quick-paste",
-      "quick-paste-confirm",
-      "diagnostics-report",
-      "safe-mode",
-      "notifications",
-      "exam-detail",
-      "exam-new",
-      "exam-edit",
-      "inbox",
-      "today-plan",
-      "calendar-item-new",
-      "calendar-item-edit",
-      "course-schedule",
-    ].includes(route.name) || route.name.startsWith("settings-") || route.name.startsWith("school-calendar-"),
+    !isPrimaryRouteName(route.name),
   );
   hydrateIcons(app);
   updateNavigation(route.name);
@@ -362,42 +384,8 @@ async function renderRoute({ route = currentRoute(), scrollY = 0 } = {}) {
 
 function updateNavigation(routeName) {
   document.querySelectorAll(".nav-item").forEach((item) => {
-    const isHomeRoute = routeName === "today-plan";
-    const isAssignmentRoute = [
-      "assignment-detail",
-      "assignment-edit",
-      "project-editor",
-      "completed-assignments",
-    ].includes(routeName);
-    const isMoreRoute = [
-      "courses",
-      "course-detail",
-      "course-schedule",
-      "semesters",
-      "settings",
-      "diagnostics",
-      "diagnostic-detail",
-      "diagnostic-info",
-      "diagnostics-report",
-      "school-calendar",
-      "school-calendar-hidden",
-      "school-calendar-export",
-      "notifications",
-      "exams",
-      "exam-detail",
-      "exam-new",
-      "exam-edit",
-      "inbox",
-      "calendar",
-      "calendar-item-new",
-      "calendar-item-edit",
-    ].includes(routeName) || routeName.startsWith("settings-");
-    const active =
-      item.dataset.route === routeName ||
-      (item.dataset.route === "home" && isHomeRoute) ||
-      (item.dataset.route === "assignments" && isAssignmentRoute) ||
-      (item.dataset.route === "timetable" && routeName === "timetable") ||
-      (item.dataset.route === "more" && isMoreRoute);
+    // Level 2+ 一律隱藏 Bottom Nav；不在這裡維護第二份子頁 allowlist。
+    const active = isPrimaryRouteName(routeName) && item.dataset.route === routeName;
     item.classList.toggle("is-active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -446,6 +434,17 @@ let initialRender = Promise.resolve();
 initRouter((payload) => {
   initialRender = renderRoute(payload);
   return initialRender;
+});
+subscribeState((_snapshot, action) => {
+  if (action !== "hydrateDurableState:remote") return;
+  const route = currentRoute();
+  if (!REMOTE_REFRESH_ROUTE_NAMES.has(route.name) || remoteRefreshFrame) return;
+  remoteRefreshFrame = requestAnimationFrame(() => {
+    remoteRefreshFrame = 0;
+    const latestRoute = currentRoute();
+    if (!REMOTE_REFRESH_ROUTE_NAMES.has(latestRoute.name)) return;
+    renderRoute({ route: latestRoute, scrollY: window.scrollY });
+  });
 });
 if (startup.safeMode || safeModeState().active) {
   navigate("/safe-mode", { replace: true, bypassGuard: true });
@@ -504,10 +503,8 @@ initializeSchoolCalendar().then((ready) => {
   });
 });
 
-const syncRuntime = flowdayRuntime();
-const refreshForegroundState = (reason = "foreground") => {
+const refreshForegroundState = () => {
   const reference = new Date();
-  syncRuntime?.sync?.sync?.(reason);
   checkAssignmentNotifications(reference)
     .then((groups) => {
       if (!groups.length) return;
@@ -565,13 +562,8 @@ const refreshForegroundState = (reason = "foreground") => {
     });
   });
 };
-window.addEventListener("online", () => refreshForegroundState("online"));
+window.addEventListener("online", () => refreshForegroundState());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshForegroundState("foreground");
+  if (document.visibilityState === "visible") refreshForegroundState();
 });
-const syncFallbackTimer = window.setInterval(
-  () => document.visibilityState === "visible" && refreshForegroundState("interval"),
-  5 * 60 * 1000,
-);
-window.addEventListener("pagehide", () => window.clearInterval(syncFallbackTimer), { once: true });
-refreshForegroundState("startup");
+refreshForegroundState();

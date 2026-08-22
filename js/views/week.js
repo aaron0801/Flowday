@@ -33,6 +33,8 @@ export const WEEK_RANGES = Object.freeze([
   { key: "this-month", label: "本月" },
 ]);
 
+const PRIMARY_FILTER_KEYS = new Set(["all", "assignment", "course", "exam", "school"]);
+
 function agendaFilterType(item) {
   const thingType = item.metadata?.thingType;
   if (item.sourceType === "assignment" || item.sourceType === "assignment-task") {
@@ -255,35 +257,30 @@ export function weekViewMarkup(model, {
         previousLabel: "查看前一個日期範圍",
         nextLabel: "查看下一個日期範圍",
       })}
-      <div class="week-filter-strip" aria-label="日期範圍內容分類">
-        ${model.filters.map((filter) => raw(html`
-          <button
-            class="filter-chip ${filter.key === model.filterType ? "is-selected" : ""}"
-            type="button"
-            data-week-filter="${filter.key}"
-            aria-pressed="${filter.key === model.filterType}"
-          >${filter.label}<span>${filter.count}</span></button>
-        `))}
-      </div>
-      <div class="week-view-options" aria-label="日期範圍顯示條件">
-        <button
-          class="compact-toggle ${model.highPriorityOnly ? "is-selected" : ""}"
-          type="button"
-          data-week-option="high"
-          aria-pressed="${model.highPriorityOnly}"
-        >只看高優先</button>
-        <button
-          class="compact-toggle ${model.plannedTodayOnly ? "is-selected" : ""}"
-          type="button"
-          data-week-option="today"
-          aria-pressed="${model.plannedTodayOnly}"
-        >只看排入今天</button>
-        <button
-          class="compact-toggle ${model.unfinishedOnly ? "is-selected" : ""}"
-          type="button"
-          data-week-option="unfinished"
-          aria-pressed="${model.unfinishedOnly}"
-        >只看未完成</button>
+      <div class="week-filter-toolbar">
+        <div class="week-filter-strip" aria-label="日期範圍內容分類">
+          ${model.filters.filter((filter) => PRIMARY_FILTER_KEYS.has(filter.key)).map((filter) => raw(html`
+            <button
+              class="filter-chip ${filter.key === model.filterType ? "is-selected" : ""}"
+              type="button"
+              data-week-filter="${filter.key}"
+              aria-pressed="${filter.key === model.filterType}"
+            >${filter.label}<span>${filter.count}</span></button>
+          `))}
+        </div>
+        <details class="week-more-filters">
+          <summary>篩選${[model.highPriorityOnly, model.plannedTodayOnly, model.unfinishedOnly].filter(Boolean).length ? ` ${[model.highPriorityOnly, model.plannedTodayOnly, model.unfinishedOnly].filter(Boolean).length}` : ""}</summary>
+          <div class="week-filter-popover" aria-label="更多篩選條件">
+            <span class="week-filter-popover-label">其他類型</span>
+            ${model.filters.filter((filter) => !PRIMARY_FILTER_KEYS.has(filter.key)).map((filter) => raw(html`
+              <button class="compact-toggle ${filter.key === model.filterType ? "is-selected" : ""}" type="button" data-week-filter="${filter.key}" aria-pressed="${filter.key === model.filterType}">${filter.label} ${filter.count}</button>
+            `))}
+            <span class="week-filter-popover-label">顯示條件</span>
+            <button class="compact-toggle ${model.highPriorityOnly ? "is-selected" : ""}" type="button" data-week-option="high" aria-pressed="${model.highPriorityOnly}">高優先</button>
+            <button class="compact-toggle ${model.plannedTodayOnly ? "is-selected" : ""}" type="button" data-week-option="today" aria-pressed="${model.plannedTodayOnly}">排入今天</button>
+            <button class="compact-toggle ${model.unfinishedOnly ? "is-selected" : ""}" type="button" data-week-option="unfinished" aria-pressed="${model.unfinishedOnly}">未完成</button>
+          </div>
+        </details>
       </div>
       <div class="agenda-day-strip" aria-label="選擇日期">
         ${model.groups.map((group) => raw(html`
