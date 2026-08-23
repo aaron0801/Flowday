@@ -28,11 +28,12 @@ export const ENVIRONMENTS = Object.freeze({
     ...SHARED,
     name: "staging",
     appId: "flowday-staging",
+    publicAppUrl: "https://aaron0801.github.io/Flowday-Staging/",
     basePath: "/Flowday-Staging/",
     manifestPath: "/Flowday-Staging/manifest.webmanifest",
     serviceWorkerPath: "/Flowday-Staging/service-worker.js",
     serviceWorkerScope: "/Flowday-Staging/",
-    cacheName: "flowday-staging-shell-v20",
+    cacheName: "flowday-staging-shell-v21",
     supabase: Object.freeze({
       enabled: true,
       projectRef: "slkjwutsaztuialmqqwp",
@@ -77,8 +78,11 @@ export function validateEnvironment(environment) {
     errors.push("Base Path 必須是絕對站內路徑");
   }
   if (environment.name === "staging") {
+    if (environment.publicAppUrl !== "https://aaron0801.github.io/Flowday-Staging/") {
+      errors.push("Staging 公開網址不正確");
+    }
     if (environment.basePath !== "/Flowday-Staging/") errors.push("Staging Base Path 不正確");
-    if (environment.cacheName !== "flowday-staging-shell-v20") {
+    if (environment.cacheName !== "flowday-staging-shell-v21") {
       errors.push("Staging Cache 名稱未隔離");
     }
     if (environment.serviceWorkerScope !== "/Flowday-Staging/") {
@@ -86,8 +90,12 @@ export function validateEnvironment(environment) {
     }
   }
   if (environment.supabase?.enabled) {
+    const expectedSupabaseUrl = `https://${environment.supabase.projectRef}.supabase.co`;
     if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(environment.supabase.url ?? "")) {
       errors.push("Supabase URL 格式不正確");
+    }
+    if (environment.supabase.url !== expectedSupabaseUrl) {
+      errors.push("Supabase URL 與 Project Ref 不一致");
     }
     if (!String(environment.supabase.publishableKey ?? "").startsWith("sb_publishable_")) {
       errors.push("Supabase 必須使用 Publishable Key");

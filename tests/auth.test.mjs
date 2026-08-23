@@ -42,6 +42,18 @@ test("Google OAuth redirect 固定回 Staging base path 且使用 callback 標�
   assert.match(value, /#\/auth\/callback$/);
 });
 
+test("Staging OAuth 不受錯誤 HTTP 或 root location 影響", () => {
+  const value = new URL(redirectUrl(
+    ENVIRONMENTS.staging,
+    fakeLocation("http://aaron0801.github.io/#/"),
+  ));
+  assert.equal(value.protocol, "https:");
+  assert.equal(value.hostname, "aaron0801.github.io");
+  assert.equal(value.pathname, "/Flowday-Staging/");
+  assert.equal(value.searchParams.get("flowday_auth"), "callback");
+  assert.equal(value.hash, "#/auth/callback");
+});
+
 test("PKCE callback 只讀取 query code", () => {
   assert.equal(callbackCode(fakeLocation("https://example.com/?code=abc#/auth/callback")), "abc");
   assert.equal(callbackCode(fakeLocation("https://example.com/#/?code=abc")), null);
@@ -66,6 +78,7 @@ test("Supabase client 使用 PKCE、session restore 與隔離 storage key", asyn
     },
   };
   await createSupabaseBrowserClient({ config: ENVIRONMENTS.staging, sdk });
+  assert.equal(captured[0], "https://slkjwutsaztuialmqqwp.supabase.co");
   assert.equal(captured[2].auth.flowType, "pkce");
   assert.equal(captured[2].auth.detectSessionInUrl, false);
   assert.equal(captured[2].auth.persistSession, true);

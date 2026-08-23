@@ -81,7 +81,15 @@ function safeReturnRoute(value) {
 }
 
 function redirectUrl(config = RUNTIME_CONFIG, location = globalThis.location) {
-  const url = new URL(config.basePath, location.origin);
+  const url = new URL(config.publicAppUrl ?? config.basePath, location?.origin);
+  if (config.name === "staging") {
+    if (url.protocol !== "https:" || url.hostname !== "aaron0801.github.io") {
+      throw new Error("Staging OAuth redirect must use the configured HTTPS origin");
+    }
+    if (url.pathname !== "/Flowday-Staging/") {
+      throw new Error("Staging OAuth redirect must preserve the app base path");
+    }
+  }
   url.searchParams.set("flowday_auth", "callback");
   url.hash = "/auth/callback";
   return url.toString();

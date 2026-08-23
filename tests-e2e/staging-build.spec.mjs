@@ -45,7 +45,7 @@ test.describe("Flowday Staging build", () => {
     const worker = await workerResponse.text();
     const metadata = await metadataResponse.text();
     const runtime = await runtimeResponse.text();
-    expect(worker).toContain('CACHE_NAME = "flowday-staging-shell-v20"');
+    expect(worker).toContain('CACHE_NAME = "flowday-staging-shell-v21"');
     expect(worker).toContain('APP_SCOPE = "/Flowday-Staging/"');
     expect(worker).toContain("isOAuthCallback");
     const shellPaths = appShellPaths(worker);
@@ -78,8 +78,30 @@ test.describe("Flowday Staging build", () => {
     expect(metadata).toContain('buildId: "20260809-001"');
     expect(metadata).toMatch(/gitCommit: "[0-9a-f]{40}"/);
     if (expectedCommit) expect(metadata).toContain(`gitCommit: "${expectedCommit}"`);
-    expect(metadata).toContain('serviceWorkerCache: "flowday-staging-shell-v20"');
+    expect(metadata).toContain('serviceWorkerCache: "flowday-staging-shell-v21"');
     expect(runtime).toContain('RUNTIME_ENVIRONMENT_NAME = "staging"');
+
+    const runtimeUrls = await page.evaluate(async () => {
+      const [{ RUNTIME_CONFIG }, { redirectUrl }] = await Promise.all([
+        import("./js/config/runtime-config.js"),
+        import("./js/auth/auth-controller.js"),
+      ]);
+      const oauth = new URL(redirectUrl(RUNTIME_CONFIG, window.location));
+      const supabase = new URL(RUNTIME_CONFIG.supabase.url);
+      return {
+        app: RUNTIME_CONFIG.publicAppUrl,
+        oauth: `${oauth.protocol}//${oauth.host}${oauth.pathname}${oauth.search}${oauth.hash}`,
+        supabase: `${supabase.protocol}//${supabase.host}`,
+        projectRef: RUNTIME_CONFIG.supabase.projectRef,
+      };
+    });
+    expect(runtimeUrls.app).toBe("https://aaron0801.github.io/Flowday-Staging/");
+    expect(runtimeUrls.oauth).toBe(
+      "https://aaron0801.github.io/Flowday-Staging/?flowday_auth=callback#/auth/callback",
+    );
+    expect(runtimeUrls.supabase).toBe(
+      `https://${runtimeUrls.projectRef}.supabase.co`,
+    );
 
     const registration = await page.evaluate(async () => {
       const ready = await navigator.serviceWorker.ready;
@@ -93,7 +115,7 @@ test.describe("Flowday Staging build", () => {
 
     const offlineCache = await page.evaluate(async () => {
       const names = await caches.keys();
-      const cache = await caches.open("flowday-staging-shell-v20");
+      const cache = await caches.open("flowday-staging-shell-v21");
       const requests = await cache.keys();
       const paths = requests.map((request) => new URL(request.url).pathname);
       return {
@@ -106,7 +128,7 @@ test.describe("Flowday Staging build", () => {
         hasSdk: paths.includes("/Flowday-Staging/vendor/supabase.js"),
       };
     });
-    expect(offlineCache.names).toContain("flowday-staging-shell-v20");
+    expect(offlineCache.names).toContain("flowday-staging-shell-v21");
     expect(offlineCache.count).toBeGreaterThan(100);
     expect(offlineCache.hasIndex).toBe(true);
     expect(offlineCache.hasOffline).toBe(true);
