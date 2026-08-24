@@ -33,7 +33,7 @@ export const ENVIRONMENTS = Object.freeze({
     manifestPath: "/Flowday-Staging/manifest.webmanifest",
     serviceWorkerPath: "/Flowday-Staging/service-worker.js",
     serviceWorkerScope: "/Flowday-Staging/",
-    cacheName: "flowday-staging-shell-v21",
+    cacheName: "flowday-staging-shell-v22",
     supabase: Object.freeze({
       enabled: true,
       projectRef: "slkjwutsaztuialmqqwp",
@@ -82,7 +82,7 @@ export function validateEnvironment(environment) {
       errors.push("Staging 公開網址不正確");
     }
     if (environment.basePath !== "/Flowday-Staging/") errors.push("Staging Base Path 不正確");
-    if (environment.cacheName !== "flowday-staging-shell-v21") {
+    if (environment.cacheName !== "flowday-staging-shell-v22") {
       errors.push("Staging Cache 名稱未隔離");
     }
     if (environment.serviceWorkerScope !== "/Flowday-Staging/") {

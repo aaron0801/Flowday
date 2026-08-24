@@ -132,6 +132,7 @@ test("週、月與課表操作狀態在同一 App session 內分開保留", () =
     reference: "2026-10-05",
     selectedDate: "2026-10-08",
     mode: "workweek",
+    weekSegment: "weekdays",
   });
 });
 

@@ -173,6 +173,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.timetable-week-segment-control {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .timetable-period-focus {
   position: absolute;
   width: 1px;
@@ -377,15 +381,15 @@
 }
 
 .timetable-workweek-grid {
-  width: max(100%, 46rem);
-  min-width: 46rem;
+  width: 100%;
+  min-width: 0;
   table-layout: fixed;
   border-spacing: 0;
   color: var(--color-text);
 }
 
 .timetable-time-column {
-  width: 5rem;
+  width: 4rem;
 }
 
 .timetable-workweek-grid th,
@@ -538,8 +542,12 @@
 }
 
 .timetable-workweek-item strong {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: var(--text-label);
   line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .timetable-workweek-item small,
@@ -1261,6 +1269,18 @@
   scroll-snap-type: x proximity;
 }
 
+.week-page .agenda-day-strip {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-columns: auto;
+  grid-auto-flow: initial;
+  overflow-x: visible;
+}
+
+.week-page .agenda-day-chip {
+  min-width: 0;
+  padding-inline: 0;
+}
+
 .agenda-day-strip::-webkit-scrollbar {
   display: none;
 }
@@ -1380,16 +1400,15 @@
   margin-bottom: var(--space-3);
 }
 
-.week-filter-toolbar {
+.week-period-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
 
-.week-filter-toolbar .week-filter-strip {
-  min-width: 0;
+.week-period-toolbar .agenda-period-navigation {
   margin-bottom: 0;
 }
 
@@ -1824,7 +1843,7 @@ a.agenda-item:active {
   }
 
   .timetable-time-column {
-    width: 4.5rem;
+    width: 3.6rem;
   }
 
   .timetable-workweek-grid th,
@@ -1834,6 +1853,10 @@ a.agenda-item:active {
 
   .timetable-workweek-item {
     padding: var(--space-2) 0.2rem;
+  }
+
+  .timetable-workweek-item small {
+    display: none;
   }
 }
 

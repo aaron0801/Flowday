@@ -1,4 +1,7 @@
-import { migrateLegacyData } from "../data/legacy-migration.js";
+import {
+  LEGACY_FINGERPRINT_VERSION,
+  migrateLegacyData,
+} from "../data/legacy-migration.js";
 import { installDemoData } from "../data/demo-seed.js";
 import { migrateSchema3EntitiesFromRuntime } from "../platform/runtime.js";
 import { html, qs, raw, setHTML } from "../utils/dom.js";
@@ -8,36 +11,113 @@ function existingTaskData(runtime) {
     + runtime.repository.list("assignments").length;
 }
 
+function preferenceRecords(runtime, { includeDeleted = false } = {}) {
+  return runtime?.repository?.list?.("user_preferences", { includeDeleted }) ?? [];
+}
+
+function preferredAccountPreference(runtime, { includeDeleted = false } = {}) {
+  const records = preferenceRecords(runtime, { includeDeleted });
+  return records.find((record) => record.values?.onboardingComplete === true)
+    ?? records.find((record) => record.values?.legacyMigrationDecisions)
+    ?? records[0]
+    ?? null;
+}
+
+async function updateAccountMilestones(runtime, patch) {
+  const existing = preferredAccountPreference(runtime, { includeDeleted: true });
+  return runtime.repository.mutate("user_preferences", {
+    ...existing,
+    id: existing?.id || crypto.randomUUID(),
+    deleted_at: null,
+    values: {
+      ...(existing?.values ?? {}),
+      ...patch,
+    },
+  }, {
+    baseRevision: existing?.revision ?? 0,
+  });
+}
+
+export async function saveLegacyMigrationDecision(runtime, inspection, decision) {
+  const sourceVersion = inspection.summary?.sourceVersion ?? "";
+  const marker = {
+    decision,
+    checksum: inspection.checksum ?? null,
+    sourceVersion,
+    fingerprintVersion: LEGACY_FINGERPRINT_VERSION,
+    at: new Date().toISOString(),
+  };
+  await runtime.local.putMetadata("legacyDecision", marker);
+  const current = preferredAccountPreference(runtime, { includeDeleted: true });
+  const decisions = {
+    ...(current?.values?.legacyMigrationDecisions ?? {}),
+    [inspection.checksum || `source:${sourceVersion}`]: marker,
+  };
+  await updateAccountMilestones(runtime, { legacyMigrationDecisions: decisions });
+  return marker;
+}
+
+export async function readLegacyMigrationDecision(runtime, inspection) {
+  const local = await runtime.local.getMetadata("legacyDecision");
+  if (local?.fingerprintVersion == null && ["merged", "empty"].includes(local?.decision)) {
+    // 一次性相容舊 marker；不重跑 migration，並把目前穩定 fingerprint
+    // 寫回本機與帳號偏好，之後才能辨識真正的新 legacy dataset。
+    return saveLegacyMigrationDecision(runtime, inspection, local.decision);
+  }
+  if (
+    ["merged", "empty"].includes(local?.decision)
+    && local?.sourceVersion
+    && local.sourceVersion === inspection?.summary?.sourceVersion
+  ) return local;
+  if (local?.checksum === inspection?.checksum) return local;
+  const cloud = preferenceRecords(runtime)
+    .flatMap((record) => {
+      const decisions = record.values?.legacyMigrationDecisions ?? {};
+      return [
+        decisions[inspection?.checksum],
+        ...Object.values(decisions).filter((marker) => (
+          ["merged", "empty"].includes(marker?.decision)
+          && marker?.sourceVersion
+          && marker.sourceVersion === inspection?.summary?.sourceVersion
+        )),
+      ];
+    })
+    .find(Boolean);
+  if (cloud) {
+    await runtime.local.putMetadata("legacyDecision", cloud);
+    return cloud;
+  }
+  return local;
+}
+
 async function saveFirstUsePreferences(runtime, {
   displayName,
   dataChoice,
 }) {
-  const existing = runtime.repository.list("user_preferences", { includeDeleted: true })[0];
+  const existing = preferredAccountPreference(runtime, { includeDeleted: true });
   const values = {
     ...(existing?.values ?? {}),
     displayName: String(displayName ?? "").trim().slice(0, 20),
     onboardingComplete: true,
     demoDataChoice: dataChoice,
   };
-  await runtime.repository.mutate("user_preferences", {
-    ...existing,
-    id: existing?.id || crypto.randomUUID(),
-    values,
-  }, {
-    baseRevision: existing?.revision ?? 0,
-  });
+  await updateAccountMilestones(runtime, values);
   await runtime.local.putMetadata("onboardingComplete", {
     completedAt: new Date().toISOString(),
     dataChoice,
   });
+  // 全新帳號啟動時可能尚無 legacy key；App 啟動後為相容舊版會建立它們。
+  // 先把目前來源版本標記為已處理，避免下一次啟動把自己的相容資料誤認為舊資料。
+  if (!runtime.legacy?.hasData) {
+    await saveLegacyMigrationDecision(runtime, runtime.legacy, "empty");
+  }
 }
 
 export async function needsFirstUseOnboarding(runtime) {
   const local = await runtime?.local?.getMetadata("onboardingComplete");
-  const cloudPreference = runtime?.repository
-    ?.list("user_preferences")
-    ?.[0]?.values?.onboardingComplete;
-  return local?.completedAt == null && cloudPreference !== true;
+  const cloudComplete = preferenceRecords(runtime)
+    .some((record) => record.values?.onboardingComplete === true);
+  return local?.completedAt == null && !cloudComplete;
 }
 
 export async function installFirstUseDemoData(runtime) {
@@ -60,7 +140,7 @@ function renderProfileSetup(root, {
 }) {
   const hasExistingData = existingTaskData(runtime) > 0;
   const accountName = runtime.authState?.user?.user_metadata?.full_name
-    ?? runtime.repository.list("user_preferences")[0]?.values?.displayName
+    ?? preferredAccountPreference(runtime)?.values?.displayName
     ?? "";
   setHTML(root, html`
     <main class="page onboarding-page" aria-labelledby="first-use-title">
@@ -180,11 +260,7 @@ export function renderOnboarding(root, {
         localDatabase: runtime.local,
         inspection,
       });
-      await runtime.local.putMetadata("legacyDecision", {
-        decision: "merged",
-        checksum: inspection.checksum,
-        at: new Date().toISOString(),
-      });
+      await saveLegacyMigrationDecision(runtime, inspection, "merged");
       renderProfile();
     } catch {
       button.disabled = false;
@@ -197,21 +273,25 @@ export function renderOnboarding(root, {
     }
   });
 
-  qs("[data-legacy-empty]", root)?.addEventListener("click", async () => {
-    await runtime.local.putMetadata("legacyDecision", {
-      decision: "empty",
-      checksum: inspection.checksum,
-      at: new Date().toISOString(),
-    });
-    renderProfile();
+  qs("[data-legacy-empty]", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await saveLegacyMigrationDecision(runtime, inspection, "empty");
+      renderProfile();
+    } catch {
+      button.disabled = false;
+    }
   });
-  qs("[data-legacy-later]", root)?.addEventListener("click", async () => {
-    await runtime.local.putMetadata("legacyDecision", {
-      decision: "later",
-      checksum: inspection.checksum,
-      at: new Date().toISOString(),
-    });
-    renderProfile();
+  qs("[data-legacy-later]", root)?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await saveLegacyMigrationDecision(runtime, inspection, "later");
+      renderProfile();
+    } catch {
+      button.disabled = false;
+    }
   });
 }
 

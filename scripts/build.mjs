@@ -110,6 +110,7 @@ const cachePrefix = environmentConfig.cacheName.replace(/v\d+$/, "");
 const builtWorker = workerSource
   .replace(/const CACHE_NAME = "[^"]+";/, `const CACHE_NAME = ${JSON.stringify(environmentConfig.cacheName)};`)
   .replace(/const CACHE_PREFIX = "[^"]+";/, `const CACHE_PREFIX = ${JSON.stringify(cachePrefix)};`)
+  .replace(/const BUILD_ID = "[^"]+";/, `const BUILD_ID = ${JSON.stringify(gitCommit)};`)
   .replace(/const APP_SCOPE = "[^"]+";/, `const APP_SCOPE = ${JSON.stringify(environmentConfig.basePath)};`)
   .replace(
     /const APP_SHELL = \[[\s\S]*?\n\];/,

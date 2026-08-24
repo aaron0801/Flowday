@@ -233,6 +233,11 @@ export function weekViewMarkup(model, {
   reference = new Date(),
 } = {}) {
   const today = localDateKey(reference);
+  const activeFilterCount = [
+    model.highPriorityOnly,
+    model.plannedTodayOnly,
+    !model.unfinishedOnly,
+  ].filter(Boolean).length;
   return html`
     <div class="page agenda-page week-page">
       ${pageHeader({
@@ -252,13 +257,7 @@ export function weekViewMarkup(model, {
           >${range.label}<span>${range.count}</span></button>
         `))}
       </div>
-      ${agendaPeriodNavigation({
-        label: model.periodLabel,
-        previousLabel: "查看前一個日期範圍",
-        nextLabel: "查看下一個日期範圍",
-      })}
-      <div class="week-filter-toolbar">
-        <div class="week-filter-strip" aria-label="日期範圍內容分類">
+      <div class="week-filter-strip" aria-label="日期範圍內容分類">
           ${model.filters.filter((filter) => PRIMARY_FILTER_KEYS.has(filter.key)).map((filter) => raw(html`
             <button
               class="filter-chip ${filter.key === model.filterType ? "is-selected" : ""}"
@@ -267,9 +266,15 @@ export function weekViewMarkup(model, {
               aria-pressed="${filter.key === model.filterType}"
             >${filter.label}<span>${filter.count}</span></button>
           `))}
-        </div>
+      </div>
+      <div class="week-period-toolbar">
+        ${agendaPeriodNavigation({
+          label: model.periodLabel,
+          previousLabel: "查看前一個日期範圍",
+          nextLabel: "查看下一個日期範圍",
+        })}
         <details class="week-more-filters">
-          <summary>篩選${[model.highPriorityOnly, model.plannedTodayOnly, model.unfinishedOnly].filter(Boolean).length ? ` ${[model.highPriorityOnly, model.plannedTodayOnly, model.unfinishedOnly].filter(Boolean).length}` : ""}</summary>
+          <summary>篩選${activeFilterCount ? ` ${activeFilterCount}` : ""}</summary>
           <div class="week-filter-popover" aria-label="更多篩選條件">
             <span class="week-filter-popover-label">其他類型</span>
             ${model.filters.filter((filter) => !PRIMARY_FILTER_KEYS.has(filter.key)).map((filter) => raw(html`

@@ -215,12 +215,17 @@ function exceptionEditorMarkup(item, rules) {
                 ${Object.entries(EXCEPTION_LABELS).map(([value, label]) => raw(html`<option value="${value}" ${type === value ? "selected" : ""}>${label}</option>`))}
               </select>
             </label>
-            <label>新日期<input name="replacementDate" type="date" value="${item?.replacement_date ?? ""}"></label>
-            <div class="form-time-grid">
-              <label>新開始時間<input name="replacementStart" type="time" value="${item?.replacement_start_time ?? ""}"></label>
-              <label>新結束時間<input name="replacementEnd" type="time" value="${item?.replacement_end_time ?? ""}"></label>
+            <div data-exception-fields="moved" ${type === "moved" ? "" : raw("hidden")}>
+              <label>新日期<input name="replacementDate" type="date" value="${item?.replacement_date ?? ""}"></label>
+              <div class="form-time-grid">
+                <label>新開始時間<input name="replacementStart" type="time" value="${item?.replacement_start_time ?? ""}"></label>
+                <label>新結束時間<input name="replacementEnd" type="time" value="${item?.replacement_end_time ?? ""}"></label>
+              </div>
             </div>
-            <label>新教室／線上說明<input name="replacementLocation" value="${item?.replacement_location ?? ""}" maxlength="120"></label>
+            <label data-exception-fields="location" ${type === "cancelled" ? raw("hidden") : ""}>
+              <span data-exception-location-label>${type === "online" ? "線上課程說明或連結" : "新教室／地點"}</span>
+              <input name="replacementLocation" value="${item?.replacement_location ?? ""}" maxlength="120">
+            </label>
             <label>備註<textarea name="notes" rows="3" maxlength="500">${item?.notes ?? ""}</textarea></label>
             <p class="section-note">這筆異動只影響指定日期，不會改寫固定課表。</p>
             <p class="form-error" data-schedule-error role="alert"></p>
@@ -350,6 +355,24 @@ export function renderCourseSchedule(root, courseId) {
     root.querySelectorAll("[data-schedule-edit-exception]").forEach((button) => button.addEventListener("click", () => openEditor("exception", button.dataset.scheduleEditException)));
     qs("[data-schedule-cancel]", root)?.addEventListener("click", requestCloseEditor);
     const form = qs("[data-schedule-rule-form], [data-schedule-exception-form]", root);
+    const syncExceptionFields = () => {
+      if (!form?.matches("[data-schedule-exception-form]")) return;
+      const type = form.elements.exceptionType.value;
+      form.querySelectorAll("[data-exception-fields='moved']").forEach((section) => {
+        section.hidden = type !== "moved";
+        section.querySelectorAll("input").forEach((input) => { input.disabled = type !== "moved"; });
+      });
+      form.querySelectorAll("[data-exception-fields='location']").forEach((section) => {
+        section.hidden = type === "cancelled";
+        section.querySelectorAll("input").forEach((input) => { input.disabled = type === "cancelled"; });
+      });
+      const locationLabel = qs("[data-exception-location-label]", form);
+      if (locationLabel) {
+        locationLabel.textContent = type === "online" ? "線上課程說明或連結" : "新教室／地點";
+      }
+    };
+    form?.elements?.exceptionType?.addEventListener("change", syncExceptionFields);
+    syncExceptionFields();
     form?.addEventListener("input", () => { editor.dirty = true; });
     form?.addEventListener("submit", async (event) => {
       event.preventDefault();

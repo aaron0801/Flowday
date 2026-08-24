@@ -45,7 +45,7 @@ test.describe("Flowday Staging build", () => {
     const worker = await workerResponse.text();
     const metadata = await metadataResponse.text();
     const runtime = await runtimeResponse.text();
-    expect(worker).toContain('CACHE_NAME = "flowday-staging-shell-v21"');
+    expect(worker).toContain('CACHE_NAME = "flowday-staging-shell-v22"');
     expect(worker).toContain('APP_SCOPE = "/Flowday-Staging/"');
     expect(worker).toContain("isOAuthCallback");
     const shellPaths = appShellPaths(worker);
@@ -78,7 +78,7 @@ test.describe("Flowday Staging build", () => {
     expect(metadata).toContain('buildId: "20260809-001"');
     expect(metadata).toMatch(/gitCommit: "[0-9a-f]{40}"/);
     if (expectedCommit) expect(metadata).toContain(`gitCommit: "${expectedCommit}"`);
-    expect(metadata).toContain('serviceWorkerCache: "flowday-staging-shell-v21"');
+    expect(metadata).toContain('serviceWorkerCache: "flowday-staging-shell-v22"');
     expect(runtime).toContain('RUNTIME_ENVIRONMENT_NAME = "staging"');
 
     const runtimeUrls = await page.evaluate(async () => {
@@ -115,7 +115,7 @@ test.describe("Flowday Staging build", () => {
 
     const offlineCache = await page.evaluate(async () => {
       const names = await caches.keys();
-      const cache = await caches.open("flowday-staging-shell-v21");
+      const cache = await caches.open("flowday-staging-shell-v22");
       const requests = await cache.keys();
       const paths = requests.map((request) => new URL(request.url).pathname);
       return {
@@ -128,7 +128,7 @@ test.describe("Flowday Staging build", () => {
         hasSdk: paths.includes("/Flowday-Staging/vendor/supabase.js"),
       };
     });
-    expect(offlineCache.names).toContain("flowday-staging-shell-v21");
+    expect(offlineCache.names).toContain("flowday-staging-shell-v22");
     expect(offlineCache.count).toBeGreaterThan(100);
     expect(offlineCache.hasIndex).toBe(true);
     expect(offlineCache.hasOffline).toBe(true);

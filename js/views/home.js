@@ -60,7 +60,7 @@ function readPreclassCard() {
   const repository = flowdayRuntime()?.repository;
   if (!repository?.ready) return null;
   try {
-    const card = createPreclassService(repository).preclassCard({ lookaheadDays: 14 });
+    const card = createPreclassService(repository).preclassCard();
     lastPreclassFailure = "";
     return card;
   } catch (error) {

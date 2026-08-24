@@ -15,7 +15,11 @@ import {
 } from "./auth/bootstrap-recovery.js";
 import { reportIssue } from "./diagnostics/diagnostics.js";
 import { renderLogin } from "./views/login.js";
-import { needsFirstUseOnboarding, renderOnboarding } from "./views/onboarding.js";
+import {
+  needsFirstUseOnboarding,
+  readLegacyMigrationDecision,
+  renderOnboarding,
+} from "./views/onboarding.js";
 import { initializeServiceWorkerRegistration } from "./pwa/service-worker-registration.js";
 
 const root = document.querySelector("#app");
@@ -72,7 +76,7 @@ async function startApplication() {
 }
 
 async function continueAfterMigration(runtime) {
-  const decision = await runtime.local.getMetadata("legacyDecision");
+  const decision = await readLegacyMigrationDecision(runtime, runtime.legacy);
   const needsMigrationDecision = needsLegacyMigrationDecision(runtime.legacy, decision);
   if (needsMigrationDecision || await needsFirstUseOnboarding(runtime)) {
     document.body.classList.add("is-auth-gate");

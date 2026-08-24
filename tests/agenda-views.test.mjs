@@ -14,6 +14,7 @@ import {
 } from "../js/views/timetable.js";
 import { CLASS_PERIODS, classPeriodsForRange } from "../js/courses/class-periods.js";
 import { weekViewMarkup, weekViewModel } from "../js/views/week.js";
+import { calendarAgendaItems } from "../js/agenda/runtime.js";
 
 const reference = new Date(2026, 6, 29, 12);
 
@@ -319,6 +320,43 @@ test("課表只保留今日與週一至週五模式，舊模式安全映射且�
   assert.equal(timetableViewModel({ entries, reference, mode: "week" }).mode, "workweek");
   assert.equal(timetableViewModel({ entries, reference, mode: "semester" }).mode, "workweek");
   assert.equal(timetableViewModel({ entries, reference, mode: "list" }).mode, "today");
+});
+
+test("有週末課時分開顯示工作日與週末，不長期占用空欄", () => {
+  const entries = [{
+    id: "saturday-course",
+    title: "週末工作坊",
+    weekday: 6,
+    startTime: "09:10",
+    endTime: "10:00",
+  }];
+  const weekdays = timetableViewModel({ entries, reference, mode: "workweek" });
+  const weekend = timetableViewModel({
+    entries,
+    reference,
+    mode: "workweek",
+    weekSegment: "weekend",
+  });
+  assert.equal(weekdays.hasWeekend, true);
+  assert.deepEqual(weekdays.groups.map((group) => group.weekday), [1, 2, 3, 4, 5]);
+  assert.deepEqual(weekend.groups.map((group) => group.weekday), [6, 0]);
+  assert.equal(weekend.allItems.length, 1);
+  assert.match(timetableViewMarkup(weekend), /週末完整課表/);
+});
+
+test("固定課程不投影到一般行事曆，真實事件仍保留", () => {
+  const course = agenda("course", "2026-07-29", {
+    sourceType: "timetable",
+    metadata: { thingType: "course-session" },
+  });
+  const assignment = agenda("assignment-calendar", "2026-07-29", { sourceType: "assignment" });
+  const exam = agenda("exam-calendar", "2026-07-30", { metadata: { thingType: "exam" } });
+  const school = agenda("school-calendar", "2026-07-31", { sourceType: "school-event" });
+  assert.deepEqual(calendarAgendaItems([course, assignment, exam, school]).map((item) => item.id), [
+    assignment.id,
+    exam.id,
+    school.id,
+  ]);
 });
 
 test("課表頁不重複日期摘要，空課表的兩個新增課程入口都有事件綁定", async () => {

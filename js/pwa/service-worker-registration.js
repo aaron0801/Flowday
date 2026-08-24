@@ -1,6 +1,7 @@
 import { showToast } from "../components/feedback.js";
 import { RUNTIME_CONFIG } from "../config/runtime-config.js";
 import { reportIssue } from "../diagnostics/diagnostics.js";
+import { APP_METADATA } from "../metadata.js?v=20";
 import { closeSheet, openSheet } from "../modals/sheet.js";
 import { flowdayRuntime } from "../platform/runtime.js";
 import { navigationSafetyState } from "../router.js";
@@ -8,6 +9,54 @@ import { html, qs, raw } from "../utils/dom.js";
 
 let initialized = false;
 let refreshingForWorker = false;
+const promptedBuilds = new Set();
+
+export async function serviceWorkerBuildIdentity(worker, {
+  timeoutMs = 1200,
+  channelFactory = () => new MessageChannel(),
+} = {}) {
+  if (!worker?.postMessage) return null;
+  let timer;
+  try {
+    const channel = channelFactory();
+    return await new Promise((resolve) => {
+      const finish = (value) => {
+        clearTimeout(timer);
+        channel.port1?.close?.();
+        channel.port2?.close?.();
+        resolve(value || null);
+      };
+      timer = setTimeout(() => finish(null), timeoutMs);
+      channel.port1.onmessage = (event) => finish(String(event.data?.buildId ?? ""));
+      worker.postMessage({ type: "FLOWDAY_BUILD_ID" }, [channel.port2]);
+    });
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+export async function reconcileWaitingWorker(worker, {
+  currentBuildId = APP_METADATA.gitCommit,
+  readBuildIdentity = serviceWorkerBuildIdentity,
+  onUpdate = promptServiceWorkerUpdate,
+} = {}) {
+  const availableBuildId = await readBuildIdentity(worker);
+  if (
+    availableBuildId
+    && currentBuildId !== "development"
+    && availableBuildId === currentBuildId
+  ) {
+    // 相同部署不是更新。啟動期間強制接管會中斷 Safari/WebKit 正在載入的
+    // ES module；等待瀏覽器在所有舊 client 關閉後自然接管即可。
+    return { action: "ignore-current", availableBuildId };
+  }
+  const promptKey = availableBuildId || worker.scriptURL || "unknown-worker";
+  if (promptedBuilds.has(promptKey)) return { action: "already-prompted", availableBuildId };
+  promptedBuilds.add(promptKey);
+  onUpdate(worker);
+  return { action: "prompt", availableBuildId };
+}
 
 async function pendingUpdateBlockers() {
   const runtime = flowdayRuntime();
@@ -89,14 +138,32 @@ function promptServiceWorkerUpdate(worker) {
 async function prepareServiceWorkerUpdate({
   runtime = flowdayRuntime(),
   readBlockers = pendingUpdateBlockers,
+  timeoutMs = 15_000,
 } = {}) {
+  let initialBlockers;
   try {
-    if (runtime?.sync) {
-      await (runtime.syncCoordinator?.syncNow("app-update")
-        ?? runtime.sync.sync("app-update"));
-    }
+    initialBlockers = await readBlockers();
   } catch (error) {
-    return { safe: false, reason: "sync-failed", error };
+    return { safe: false, reason: "readiness-failed", error };
+  }
+  if (initialBlockers.hasUnsavedGuard || initialBlockers.conflicts) {
+    return { safe: false, reason: "blockers", blockers: initialBlockers };
+  }
+  if (initialBlockers.outbox && runtime?.sync) {
+    let timer;
+    try {
+      await Promise.race([
+        runtime.syncCoordinator?.syncNow("app-update")
+          ?? runtime.sync.sync("app-update"),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("更新前同步逾時")), timeoutMs);
+        }),
+      ]);
+    } catch (error) {
+      return { safe: false, reason: "sync-failed", error };
+    } finally {
+      clearTimeout(timer);
+    }
   }
   try {
     const blockers = await readBlockers();
@@ -117,12 +184,12 @@ async function registerServiceWorker() {
       scope: RUNTIME_CONFIG.serviceWorkerScope,
       updateViaCache: "none",
     });
-    if (registration.waiting) promptServiceWorkerUpdate(registration.waiting);
+    if (registration.waiting) await reconcileWaitingWorker(registration.waiting);
     registration.addEventListener("updatefound", () => {
       const installing = registration.installing;
       installing?.addEventListener("statechange", () => {
         if (installing.state === "installed" && navigator.serviceWorker.controller) {
-          promptServiceWorkerUpdate(installing);
+          void reconcileWaitingWorker(installing);
         }
       });
     });

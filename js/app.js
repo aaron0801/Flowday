@@ -232,7 +232,7 @@ function renderCalendarRoute() {
   const viewState = agendaRouteState("calendar");
   renderCalendar(app, {
     ...viewState,
-    items: snapshot.items,
+    items: snapshot.calendarItems,
     courses: snapshot.courses,
     weekStart: snapshot.weekStart,
     includeCompleted: false,
@@ -252,7 +252,7 @@ function renderTimetableRoute() {
     onStateChange: (nextState) => updateAgendaRouteState("timetable", nextState),
     onOpenItem: (item) => {
       if (item.courseId) {
-        navigate(`/courses/${encodeURIComponent(item.courseId)}/schedule`);
+        navigate(`/courses/${encodeURIComponent(item.courseId)}`);
         return;
       }
       openAgendaItem(item);

@@ -30,6 +30,7 @@ const agendaViewState = {
     reference: "",
     selectedDate: "",
     mode: "today",
+    weekSegment: "weekdays",
   },
 };
 
@@ -56,6 +57,13 @@ function normalizeScheduleEntries(courses = [], excludedCourseIds = new Set()) {
         route: course.id ? `/courses/${encodeURIComponent(course.id)}` : "",
       }));
   });
+}
+
+export function calendarAgendaItems(items = []) {
+  return Object.freeze(items.filter((item) => !(
+    item.sourceType === "timetable"
+    || item.metadata?.thingType === "course-session"
+  )));
 }
 
 function addLocalYears(dateKey, amount) {
@@ -166,15 +174,20 @@ export function agendaRuntimeSnapshot() {
     ...schedule.entries,
     ...normalizeScheduleEntries(state.courses, canonicalCourseIds),
   ];
+  const items = buildAgendaItems({
+    assignments: state.assignments,
+    courses: state.courses,
+    schoolEvents,
+    things: [...things, ...plannedAssignments, ...schedule.entries],
+    includeScheduledTasks: true,
+    includeHiddenSchoolEvents: false,
+  });
+  // 固定課程只屬於課表／本週與首頁下一堂課，不投影到一般行事曆。
+  // 使用者自行建立的 personal event、考試與校務事件仍完整保留。
+  const calendarItems = calendarAgendaItems(items);
   return Object.freeze({
-    items: buildAgendaItems({
-      assignments: state.assignments,
-      courses: state.courses,
-      schoolEvents,
-      things: [...things, ...plannedAssignments, ...schedule.entries],
-      includeScheduledTasks: true,
-      includeHiddenSchoolEvents: false,
-    }),
+    items,
+    calendarItems,
     timetableEntries: Object.freeze(timetableEntries),
     scheduleIssues: schedule.issues,
     courses: Object.freeze(state.courses.map((course) => Object.freeze({
@@ -217,6 +230,7 @@ export function agendaRouteState(routeName, reference = new Date()) {
     return {
       ...state,
       mode: normalizeTimetableMode(agendaViewState.timetable.mode),
+      weekSegment: agendaViewState.timetable.weekSegment === "weekend" ? "weekend" : "weekdays",
     };
   }
   return state;
@@ -252,6 +266,8 @@ export function resetAgendaRouteState() {
             : value === agendaViewState.timetable
               ? "today"
               : "week")
+        : key === "weekSegment"
+          ? "weekdays"
         : key === "unfinishedOnly"
           ? "true"
         : key.endsWith("Only")

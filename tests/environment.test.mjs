@@ -16,7 +16,7 @@ test("Staging 與 Production 的 base path、scope、cache 及資料庫完全隔
   );
   assert.equal(ENVIRONMENTS.staging.basePath, "/Flowday-Staging/");
   assert.equal(ENVIRONMENTS.staging.serviceWorkerScope, "/Flowday-Staging/");
-  assert.equal(ENVIRONMENTS.staging.cacheName, "flowday-staging-shell-v21");
+  assert.equal(ENVIRONMENTS.staging.cacheName, "flowday-staging-shell-v22");
   assert.notEqual(
     localDatabaseName(ENVIRONMENTS.staging.appId),
     localDatabaseName(ENVIRONMENTS.production.appId),

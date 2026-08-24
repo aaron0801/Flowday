@@ -1,5 +1,5 @@
 import { executeTransactionPlan } from "../data/transaction-plans.js";
-import { localDateKey, parseLocalDate } from "../utils/date.js";
+import { localDateKey } from "../utils/date.js";
 import { createCourseScheduleService } from "./schedule-service.js";
 import {
   PRECLASS_SOURCE_TYPES,
@@ -56,13 +56,6 @@ function plan(operations, targetThingId) {
 
 function sameFields(left, right, fields) {
   return fields.every((field) => JSON.stringify(left?.[field] ?? null) === JSON.stringify(right?.[field] ?? null));
-}
-
-function addDays(dateKey, amount) {
-  const date = parseLocalDate(dateKey);
-  date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() + amount);
-  return localDateKey(date);
 }
 
 export function createPreclassService(repository, {
@@ -307,12 +300,12 @@ export function createPreclassService(repository, {
 
   function preclassCard({
     reference = now(),
-    lookaheadDays = 60,
   } = {}) {
     const clock = reference instanceof Date ? reference : new Date(reference);
     if (Number.isNaN(clock.getTime())) throw new TypeError("課前卡片參考時間無效");
     const startDate = localDateKey(clock);
-    const endDate = addDays(startDate, Math.max(1, Math.min(366, Number(lookaheadDays) || 60)));
+    // 首頁「下一堂課」只描述今天；明日第一堂屬於另一項產品語意。
+    const endDate = startDate;
     const materialized = schedules.materialize({
       startDate,
       endDate,

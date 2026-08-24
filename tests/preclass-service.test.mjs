@@ -243,7 +243,7 @@ test("service 完全由本機 Repository 計算課前卡片，無網路依賴；
     }],
   });
   const service = createPreclassService(repo, {
-    now: () => new Date(2026, 8, 8, 8, 0),
+    now: () => new Date(2026, 8, 9, 8, 0),
   });
   const card = service.preclassCard();
   assert.equal(card.courseName, "視覺設計");
@@ -253,7 +253,39 @@ test("service 完全由本機 Repository 計算課前卡片，無網路依賴；
 
   const empty = repository({ course_schedule_rules: [] });
   assert.equal(createPreclassService(empty, {
+    now: () => new Date(2026, 8, 9, 8, 0),
+  }).preclassCard(), null);
+});
+
+test("今天沒有課時不預告隔天第一堂課", () => {
+  const service = createPreclassService(repository(), {
     now: () => new Date(2026, 8, 8, 8, 0),
+  });
+  assert.equal(service.preclassCard(), null);
+});
+
+test("首頁下一堂課只依今天時間顯示上課前、進行中與下課後狀態", () => {
+  const repo = repository();
+  assert.equal(createPreclassService(repo, {
+    now: () => new Date(2026, 8, 9, 8, 0),
+  }).preclassCard()?.courseName, "視覺設計");
+  assert.equal(createPreclassService(repo, {
+    now: () => new Date(2026, 8, 9, 10, 30),
+  }).preclassCard()?.courseName, "視覺設計");
+  assert.equal(createPreclassService(repo, {
+    now: () => new Date(2026, 8, 9, 12, 1),
+  }).preclassCard(), null);
+});
+
+test("星期日不預告隔天星期一課程", () => {
+  const mondayRule = {
+    ...repository().get("course_schedule_rules", RULE),
+    id: "77777777-7777-4777-8777-777777777777",
+    weekday: 1,
+  };
+  const repo = repository({ course_schedule_rules: [mondayRule] });
+  assert.equal(createPreclassService(repo, {
+    now: () => new Date(2026, 8, 13, 8, 0),
   }).preclassCard(), null);
 });
 

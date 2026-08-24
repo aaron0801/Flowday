@@ -6,7 +6,11 @@ import { createLocalDatabase } from "../js/data/indexed-db.js";
 import { FlowdayRepository } from "../js/data/repository.js";
 import { isWithinQuietHours } from "../js/notifications/service.js";
 import { threeWayMerge } from "../js/sync/sync-engine.js";
-import { needsFirstUseOnboarding } from "../js/views/onboarding.js";
+import {
+  needsFirstUseOnboarding,
+  readLegacyMigrationDecision,
+  saveLegacyMigrationDecision,
+} from "../js/views/onboarding.js";
 
 globalThis.IDBKeyRange = IDBKeyRange;
 
@@ -30,6 +34,58 @@ test("首次使用狀態同時辨識本機完成紀錄與雲端偏好", async ()
     values: { onboardingComplete: true },
   });
   assert.equal(await needsFirstUseOnboarding(runtime), false);
+  local.close();
+});
+
+test("多筆偏好 hydration 不會因第一筆未完成而重跑 onboarding", async () => {
+  const { local, repository } = await setup("onboarding-multiple");
+  await repository.mutate("user_preferences", {
+    id: crypto.randomUUID(),
+    values: { theme: "dark" },
+  });
+  await repository.mutate("user_preferences", {
+    id: crypto.randomUUID(),
+    values: { onboardingComplete: true },
+  });
+  assert.equal(await needsFirstUseOnboarding({ local, repository }), false);
+  local.close();
+});
+
+test("Migration 決策同時保存到帳號偏好並可恢復本機 marker", async () => {
+  const { local, repository } = await setup("migration-decision");
+  const runtime = { local, repository };
+  const inspection = {
+    checksum: "stable-checksum",
+    summary: { sourceVersion: "flowday-v0.2.1" },
+  };
+  const marker = await saveLegacyMigrationDecision(runtime, inspection, "merged");
+  assert.equal(marker.fingerprintVersion, 2);
+  assert.equal(repository.list("user_preferences")[0]
+    .values.legacyMigrationDecisions[inspection.checksum].decision, "merged");
+  await local.putMetadata("legacyDecision", null);
+  const restored = await readLegacyMigrationDecision(runtime, inspection);
+  assert.equal(restored.decision, "merged");
+  assert.equal((await local.getMetadata("legacyDecision")).checksum, inspection.checksum);
+  local.close();
+});
+
+test("重新登入同帳號可由來源版本 marker 恢復已完成 Migration", async () => {
+  const { local, repository } = await setup("migration-source-marker");
+  const runtime = { local, repository };
+  const emptyInspection = {
+    checksum: null,
+    summary: { sourceVersion: "flowday-v0.2.1" },
+  };
+  await saveLegacyMigrationDecision(runtime, emptyInspection, "empty");
+  await local.putMetadata("legacyDecision", null);
+  const laterInspection = {
+    checksum: "compatibility-key-created-after-onboarding",
+    summary: { sourceVersion: "flowday-v0.2.1" },
+  };
+  const restored = await readLegacyMigrationDecision(runtime, laterInspection);
+  assert.equal(restored.decision, "empty");
+  assert.equal(restored.sourceVersion, "flowday-v0.2.1");
+  assert.equal((await local.getMetadata("legacyDecision")).decision, "empty");
   local.close();
 });
 

@@ -109,12 +109,40 @@ export function renderCourseDetail(root, courseId) {
           </div>
           <h2>${course.name}</h2>
           <p>${course.teacher}${course.room ? `・${course.room}` : ""}</p>
-          <button class="button secondary" type="button" data-action="course-menu">課程設定</button>
           <div class="detail-meta">
             <span class="tag">${active.length} 份未完成</span>
             <span class="tag">${completed.length} 份已完成</span>
           </div>
           <p>${nearest ? `最近截止：${nearest.title} · ${dueLabel(nearest.dueAt, nearest.status)}` : "目前沒有即將到期的作業"}</p>
+        </section>
+
+        <section class="page-section">
+          <div class="section-heading"><h2>未完成作業</h2><span class="section-count">${active.length}</span></div>
+          ${active.length
+            ? raw(html`<div class="stack">${active.map((assignment) => assignmentCard(assignment, course))}</div>`)
+            : raw(html`<div class="card note-card"><p>這門課目前沒有未完成作業。</p></div>`)}
+        </section>
+
+        <section class="page-section course-exam-section" aria-labelledby="course-exam-heading">
+          <div class="section-heading">
+            <h2 id="course-exam-heading">考試</h2>
+            <span class="section-count">${exams.length}</span>
+          </div>
+          ${exams.length
+            ? raw(html`
+                <div class="course-exam-list">
+                  ${exams.map((exam) => raw(html`
+                    <a class="course-exam-row" href="#/exams/${exam.id}">
+                      <span>
+                        <strong>${exam.title}</strong>
+                        <small>${exam.start_date ? formatLocalDate(exam.start_date, { weekday: "short" }) : "未設定日期"}</small>
+                      </span>
+                      <span class="tag">${exam.status === "completed" ? "已完成" : "待準備"}</span>
+                    </a>
+                  `))}
+                </div>
+              `)
+            : raw(html`<div class="card note-card"><p>這門課目前沒有考試紀錄。</p></div>`)}
         </section>
 
         <button class="completed-assignments-entry" type="button" data-action="manage-course-schedule">
@@ -186,38 +214,14 @@ export function renderCourseDetail(root, courseId) {
               : raw(html`<div class="card note-card"><p>尚未設定固定攜帶物品。</p></div>`)}
         </section>
 
-        <section class="page-section">
-          <div class="section-heading"><h2>未完成作業</h2><span class="section-count">${active.length}</span></div>
-          ${active.length
-            ? raw(html`<div class="stack">${active.map((assignment) => assignmentCard(assignment, course))}</div>`)
-            : raw(html`<div class="card note-card"><p>這門課目前沒有未完成作業。</p></div>`)}
-        </section>
-
-        <section class="page-section course-exam-section" aria-labelledby="course-exam-heading">
-          <div class="section-heading">
-            <h2 id="course-exam-heading">考試</h2>
-            <span class="section-count">${exams.length}</span>
-          </div>
-          ${exams.length
-            ? raw(html`
-                <div class="course-exam-list">
-                  ${exams.map((exam) => raw(html`
-                    <a class="course-exam-row" href="#/exams/${exam.id}">
-                      <span>
-                        <strong>${exam.title}</strong>
-                        <small>${exam.start_date ? formatLocalDate(exam.start_date, { weekday: "short" }) : "未設定日期"}</small>
-                      </span>
-                      <span class="tag">${exam.status === "completed" ? "已完成" : "待準備"}</span>
-                    </a>
-                  `))}
-                </div>
-              `)
-            : raw(html`<div class="card note-card"><p>這門課目前沒有考試紀錄。</p></div>`)}
-        </section>
-
         <button class="completed-assignments-entry" type="button" data-action="view-completed">
           <span>已完成作業</span>
           <span>${completed.length} 份&nbsp; ›</span>
+        </button>
+
+        <button class="completed-assignments-entry" type="button" data-action="course-menu">
+          <span>課程設定</span>
+          <span>編輯課程資料&nbsp; ›</span>
         </button>
       </div>
     `,

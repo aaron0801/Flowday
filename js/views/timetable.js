@@ -1,3 +1,4 @@
+import { icon } from "../components/icons.js";
 import { courseStyle, pageHeader } from "../components/ui.js";
 import {
   CLASS_PERIODS,
@@ -19,6 +20,11 @@ export const TIMETABLE_MODES = Object.freeze([
   { key: "workweek", label: "週一至週五" },
 ]);
 
+export const TIMETABLE_WEEK_SEGMENTS = Object.freeze([
+  { key: "weekdays", label: "週一至週五" },
+  { key: "weekend", label: "週末" },
+]);
+
 const LEGACY_MODE_MAP = Object.freeze({
   week: "workweek",
   list: "today",
@@ -37,10 +43,22 @@ function validDateKey(value, fallback) {
   return /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : fallback;
 }
 
-function workweekDays(reference = new Date()) {
+function daysForWeekSegment(reference = new Date(), segment = "weekdays") {
   return agendaWeekDays(reference, "monday").filter((day) => (
-    day.weekday >= 1 && day.weekday <= 5
+    segment === "weekend"
+      ? day.weekday === 0 || day.weekday === 6
+      : day.weekday >= 1 && day.weekday <= 5
   ));
+}
+
+function hasWeekendSchedule(entries = [], items = []) {
+  return [...entries, ...items].some((entry) => {
+    if (Number.isInteger(entry?.weekday)) return entry.weekday === 0 || entry.weekday === 6;
+    const date = String(entry?.startDate ?? entry?.date ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const weekday = parseLocalDate(date).getDay();
+    return weekday === 0 || weekday === 6;
+  });
 }
 
 function timetablePeriodLabel(days) {
@@ -170,6 +188,7 @@ export function timetableViewModel({
   reference = new Date(),
   selectedDate = "",
   mode = "today",
+  weekSegment = "weekdays",
   now = reference,
 } = {}) {
   const activeMode = normalizedTimetableMode(mode);
@@ -185,7 +204,11 @@ export function timetableViewModel({
       weekStart: "monday",
     }),
   ];
-  const days = workweekDays(reference);
+  const weekendAvailable = hasWeekendSchedule(entries, items);
+  const activeWeekSegment = weekendAvailable && weekSegment === "weekend"
+    ? "weekend"
+    : "weekdays";
+  const days = daysForWeekSegment(reference, activeWeekSegment);
   const groups = days.map((day) => ({
     ...day,
     items: agendaItemsForDate(timetableItems, day.date),
@@ -218,6 +241,9 @@ export function timetableViewModel({
     nextItemId: temporalState.nextItemId,
     mode: activeMode,
     modes: TIMETABLE_MODES,
+    hasWeekend: weekendAvailable,
+    weekSegment: activeWeekSegment,
+    weekSegments: TIMETABLE_WEEK_SEGMENTS,
   });
 }
 
@@ -240,6 +266,22 @@ function timetableModeControl(model) {
           aria-pressed="${model.mode === mode.key}"
           class="${model.mode === mode.key ? "is-selected" : ""}"
         >${mode.label}</button>
+      `))}
+    </div>
+  `);
+}
+
+function timetableWeekSegmentControl(model) {
+  if (model.mode !== "workweek" || !model.hasWeekend) return "";
+  return raw(html`
+    <div class="calendar-mode-control timetable-week-segment-control" role="group" aria-label="課表星期範圍">
+      ${model.weekSegments.map((segment) => raw(html`
+        <button
+          type="button"
+          data-timetable-week-segment="${segment.key}"
+          aria-pressed="${model.weekSegment === segment.key}"
+          class="${model.weekSegment === segment.key ? "is-selected" : ""}"
+        >${segment.label}</button>
       `))}
     </div>
   `);
@@ -348,14 +390,15 @@ function timetableWorkweekItem(model, item, onOpenItem) {
 
 function timetableWorkweekMarkup(model, onOpenItem) {
   const itemCount = model.groups.reduce((total, group) => total + group.items.length, 0);
+  const rangeLabel = model.weekSegment === "weekend" ? "週末" : "週一至週五";
   return raw(html`
     ${itemCount ? "" : raw(html`
       <p class="timetable-empty-note">這週尚未排課；空白課表不會自行加入範例課程。</p>
     `)}
-    <div class="timetable-workweek-scroll" role="region" aria-label="週一至週五完整課表" tabindex="0">
-      <table class="timetable-workweek-grid">
-        <caption class="sr-only">${model.periodLabel}，週一至週五課表</caption>
-        <colgroup><col class="timetable-time-column" /><col span="5" /></colgroup>
+    <div class="timetable-workweek-scroll" role="region" aria-label="${rangeLabel}完整課表" tabindex="0">
+      <table class="timetable-workweek-grid" data-day-count="${model.groups.length}">
+        <caption class="sr-only">${model.periodLabel}，${rangeLabel}課表</caption>
+        <colgroup><col class="timetable-time-column" /><col span="${model.groups.length}" /></colgroup>
         <thead>
           <tr>
             <th scope="col">節次</th>
@@ -393,11 +436,15 @@ export function timetableViewMarkup(model, {
     <div class="page agenda-page timetable-page">
       ${pageHeader({
         title: "課表",
-        action: raw(html`<a class="text-button" href="#/timetable/edit">編輯課表</a>`),
+        action: raw(html`<a class="text-button" href="#/courses">所有課程</a>`),
+        secondaryAction: raw(html`
+          <a class="icon-button" href="#/timetable/edit" aria-label="編輯課表">${raw(icon("edit"))}</a>
+        `),
       })}
       ${timetableModeControl(model)}
+      ${timetableWeekSegmentControl(model)}
       <div class="timetable-context-row">
-        <span>${model.mode === "today" ? "完整第 1 至 9 節" : "週一至週五"}</span>
+        <span>${model.mode === "today" ? "完整第 1 至 9 節" : model.weekSegment === "weekend" ? "週末" : "週一至週五"}</span>
         <button class="text-button" type="button" data-agenda-today>回到今天</button>
       </div>
       ${agendaPeriodNavigation({
@@ -405,7 +452,7 @@ export function timetableViewMarkup(model, {
         previousLabel: model.mode === "today" ? "查看前一天課表" : "查看上一週課表",
         nextLabel: model.mode === "today" ? "查看後一天課表" : "查看下一週課表",
       })}
-      <span class="timetable-period-focus" data-timetable-period-label tabindex="-1">${model.mode === "today" ? model.selectedDateLabel : "週一至週五"}</span>
+      <span class="timetable-period-focus" data-timetable-period-label tabindex="-1">${model.mode === "today" ? model.selectedDateLabel : model.weekSegment === "weekend" ? "週末" : "週一至週五"}</span>
       ${model.mode === "today"
         ? timetableTodayMarkup(model, onOpenItem)
         : timetableWorkweekMarkup(model, onOpenItem)}
@@ -420,6 +467,7 @@ export function renderTimetable(root, options = {}) {
     reference: options.reference ?? new Date(),
     selectedDate: options.selectedDate ?? "",
     mode: options.mode ?? "today",
+    weekSegment: options.weekSegment ?? "weekdays",
     now: options.now ?? new Date(),
   };
 
@@ -450,6 +498,13 @@ export function renderTimetable(root, options = {}) {
       button.addEventListener("click", () => {
         state.mode = button.dataset.timetableMode;
         options.onStateChange?.({ mode: state.mode });
+        paint({ focusPeriod: true });
+      });
+    });
+    root.querySelectorAll("[data-timetable-week-segment]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.weekSegment = button.dataset.timetableWeekSegment;
+        options.onStateChange?.({ weekSegment: state.weekSegment });
         paint({ focusPeriod: true });
       });
     });

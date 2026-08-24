@@ -1,5 +1,6 @@
 const CACHE_NAME = "flowday-local-shell-v20";
 const CACHE_PREFIX = "flowday-local-shell-";
+const BUILD_ID = "development";
 const APP_SCOPE = "/";
 const APP_SHELL = [
   "./",
@@ -254,6 +255,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+  if (event.data?.type === "FLOWDAY_BUILD_ID") {
+    event.ports?.[0]?.postMessage?.({ buildId: BUILD_ID });
+  }
 });
 
 self.addEventListener("fetch", (event) => {

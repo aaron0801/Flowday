@@ -70,6 +70,8 @@ test("建立空白帳號後，舊相容 key 的背景更新不會再次觸發移
   const decision = {
     decision: "empty",
     checksum: firstInspection.checksum,
+    sourceVersion: firstInspection.summary.sourceVersion,
+    fingerprintVersion: 2,
     at: "2026-08-01T00:00:00.000Z",
   };
   storage.setItem("flowday.school-calendar.v1", JSON.stringify({
@@ -78,8 +80,36 @@ test("建立空白帳號後，舊相容 key 的背景更新不會再次觸發移
   }));
   const refreshedInspection = await inspectLegacyData({ storage });
 
-  assert.notEqual(refreshedInspection.checksum, firstInspection.checksum);
+  assert.equal(refreshedInspection.checksum, firstInspection.checksum);
   assert.equal(needsLegacyMigrationDecision(refreshedInspection, decision), false);
+});
+
+test("同一來源版本由新版 App 更新相容資料時不會重跑移轉", async () => {
+  const storage = memoryStorage({
+    "flowday.preferences.v1": JSON.stringify({ displayName: "小海" }),
+    "flowday.school-calendar.v1": JSON.stringify({ eventOverrides: {} }),
+  });
+  const firstInspection = await inspectLegacyData({ storage });
+  storage.setItem("flowday.school-calendar.v1", JSON.stringify({
+    eventOverrides: { "new-event": { userStatus: "handled" } },
+  }));
+  const changedInspection = await inspectLegacyData({ storage });
+  assert.notEqual(changedInspection.checksum, firstInspection.checksum);
+  assert.equal(needsLegacyMigrationDecision(changedInspection, {
+    decision: "merged",
+    checksum: firstInspection.checksum,
+    fingerprintVersion: 2,
+    sourceVersion: firstInspection.summary.sourceVersion,
+  }), false);
+  assert.equal(needsLegacyMigrationDecision({
+    ...changedInspection,
+    summary: { ...changedInspection.summary, sourceVersion: "flowday-v0.2.2" },
+  }, {
+    decision: "merged",
+    checksum: firstInspection.checksum,
+    fingerprintVersion: 2,
+    sourceVersion: firstInspection.summary.sourceVersion,
+  }), true);
 });
 
 test("尚未處理或選擇稍後時，新一批舊資料仍可再次提示", async () => {
